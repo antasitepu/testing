@@ -1,0 +1,381 @@
+"""Summarize decrypted Exness backtest and tuning artifacts.
+
+Usage: python3 -m scripts.research.summarize_evaluation INPUT_ROOT OUTPUT_DIR
+
+The input tree is the result of extracting the encrypted `age` archives from a
+GitHub workflow run. The script detects baseline logs, grid validation logs and
+staged-tuning artifact directories, then writes CSV summaries into OUTPUT_DIR.
+It never prints performance values so it is safe to run in a public CI job;
+the generated files are encrypted again before upload.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import sys
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+
+BASELINE_COLUMNS = [
+    "timeframe",
+    "plan",
+    "trades",
+    "winRate",
+    "netR",
+    "expectancyR",
+    "profitFactor",
+    "maxDrawdownR",
+    "ambiguous",
+    "longTrades",
+    "shortTrades",
+    "symbol",
+    "cutoff",
+]
+
+GRID_COLUMNS = [
+    "timeframe",
+    "plan",
+    "decision",
+    "candidate",
+    "validationTrades",
+    "validationWinRate",
+    "validationNetR",
+    "validationExpectancyR",
+    "validationProfitFactor",
+    "validationMaxDdR",
+    "testTrades",
+    "testWinRate",
+    "testNetR",
+    "testExpectancyR",
+    "testProfitFactor",
+    "testMaxDdR",
+    "baselineTestTrades",
+    "baselineTestWinRate",
+    "baselineTestNetR",
+    "baselineTestExpectancyR",
+    "baselineTestProfitFactor",
+    "baselineTestMaxDdR",
+]
+
+STAGED_COLUMNS = [
+    "plan",
+    "timeframe",
+    "decision",
+    "candidate",
+    "trainTrades",
+    "trainWinRate",
+    "trainNetR",
+    "trainExpectancyR",
+    "trainProfitFactor",
+    "trainMaxDdR",
+    "validationTrades",
+    "validationWinRate",
+    "validationNetR",
+    "validationExpectancyR",
+    "validationProfitFactor",
+    "validationMaxDdR",
+    "testTrades",
+    "testWinRate",
+    "testNetR",
+    "testExpectancyR",
+    "testProfitFactor",
+    "testMaxDdR",
+    "baselineTestTrades",
+    "baselineTestWinRate",
+    "baselineTestNetR",
+    "baselineTestExpectancyR",
+    "baselineTestProfitFactor",
+    "baselineTestMaxDdR",
+]
+
+
+def _write_csv(path: Path, columns: list[str], rows: list[dict[str, str]]) -> None:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=columns)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def summarize_baseline(root: Path) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for log_path in sorted(root.rglob("baseline-*.log")):
+        case = None
+        protocol = None
+        symbol = ""
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("BASELINE_CASE,"):
+                case = json.loads(line.split(",", 1)[1])
+            elif line.startswith("BASELINE_PROTOCOL,"):
+                protocol = json.loads(line.split(",", 1)[1])
+            elif line.startswith("DATASET,"):
+                fields = line.split(",")
+                if len(fields) > 1:
+                    symbol = fields[1]
+        if not case:
+            continue
+        metrics = case["metrics"]
+        rows.append(
+            {
+                "timeframe": str(case["timeframe"]),
+                "plan": str(case["plan"]),
+                "trades": str(metrics["totalTrades"]),
+                "winRate": str(metrics["winRate"]),
+                "netR": str(metrics["netReturnR"]),
+                "expectancyR": str(metrics["expectancyR"]),
+                "profitFactor": str(metrics["profitFactor"]),
+                "maxDrawdownR": str(metrics["maxDrawdownR"]),
+                "ambiguous": str(metrics["ambiguousIntrabarCount"]),
+                "longTrades": str(metrics["longTrades"]),
+                "shortTrades": str(metrics["shortTrades"]),
+                "symbol": symbol,
+                "cutoff": str(protocol["cutoff"]) if protocol else "",
+            }
+        )
+    rows.sort(key=lambda row: (row["timeframe"], row["plan"]))
+    return rows
+
+
+def _parse_pair_log(path: Path) -> tuple[str | None, dict[tuple[str, str], dict[str, str]]]:
+    splits: dict[tuple[str, str], dict[str, str]] = {}
+    labels: set[str] = set()
+    header: list[str] | None = None
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = line.split(",")
+        if parts[0] == "split":
+            header = parts
+            continue
+        if header and len(parts) == len(header) and parts[0] in ("train", "validation", "test"):
+            row = dict(zip(header, parts))
+            splits[(row["label"], row["split"])] = row
+            labels.add(row["label"])
+    labels.discard("baseline-current")
+    candidate = sorted(labels)[0] if labels else None
+    return candidate, splits
+
+
+def _decimal(value: str | None) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        return Decimal(value)
+    except InvalidOperation:
+        return None
+
+
+def _grid_decision(
+    candidate_validation: dict[str, str],
+    candidate_test: dict[str, str],
+    baseline_test: dict[str, str],
+) -> str:
+    try:
+        validation_trades = int(candidate_validation["trades"])
+        test_trades = int(candidate_test["trades"])
+    except (KeyError, ValueError):
+        return "INSUFFICIENT_SAMPLE"
+    if validation_trades < 30 or test_trades < 30:
+        return "INSUFFICIENT_SAMPLE"
+    positive = True
+    for row in (candidate_validation, candidate_test):
+        net_r = _decimal(row.get("netR"))
+        expectancy = _decimal(row.get("expectancyR"))
+        profit_factor = _decimal(row.get("profitFactor"))
+        if (
+            net_r is None
+            or expectancy is None
+            or profit_factor is None
+            or net_r <= 0
+            or expectancy <= 0
+            or profit_factor <= 1
+        ):
+            positive = False
+    if not positive:
+        return "KEPT_BASELINE"
+    candidate_net = _decimal(candidate_test.get("netR"))
+    baseline_net = _decimal(baseline_test.get("netR"))
+    candidate_dd = _decimal(candidate_test.get("maxDdR"))
+    baseline_dd = _decimal(baseline_test.get("maxDdR"))
+    if (
+        candidate_net is not None
+        and baseline_net is not None
+        and candidate_dd is not None
+        and baseline_dd is not None
+        and candidate_net > baseline_net
+        and candidate_dd <= baseline_dd
+    ):
+        return "CHANGED"
+    return "KEPT_BASELINE"
+
+
+def _scope_fields(row: dict[str, str] | None, prefix: str = "") -> dict[str, str]:
+    if row is None:
+        return {
+            f"{prefix}Trades": "",
+            f"{prefix}WinRate": "",
+            f"{prefix}NetR": "",
+            f"{prefix}ExpectancyR": "",
+            f"{prefix}ProfitFactor": "",
+            f"{prefix}MaxDdR": "",
+        }
+    return {
+        f"{prefix}Trades": row.get("trades", ""),
+        f"{prefix}WinRate": row.get("winRate", ""),
+        f"{prefix}NetR": row.get("netR", ""),
+        f"{prefix}ExpectancyR": row.get("expectancyR", ""),
+        f"{prefix}ProfitFactor": row.get("profitFactor", ""),
+        f"{prefix}MaxDdR": row.get("maxDdR", ""),
+    }
+
+
+def summarize_grid(root: Path) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for pair_path in sorted(root.rglob("*-pair.log")):
+        candidate, splits = _parse_pair_log(pair_path)
+        baseline_validation = splits.get(("baseline-current", "validation"))
+        baseline_test = splits.get(("baseline-current", "test"))
+        if candidate is None:
+            # Use the baseline rows to retain the timeframe/plan identity.
+            identity = baseline_test or baseline_validation
+            if identity is None:
+                continue
+            rows.append(
+                {
+                    "timeframe": identity["timeframe"],
+                    "plan": identity["plan"].lower(),
+                    "decision": "NO_CANDIDATE",
+                    "candidate": "",
+                    **_scope_fields(None, "validation"),
+                    **_scope_fields(None, "test"),
+                    **_scope_fields(baseline_test, "baselineTest"),
+                }
+            )
+            continue
+        candidate_validation = splits.get((candidate, "validation"))
+        candidate_test = splits.get((candidate, "test"))
+        identity = candidate_test or candidate_validation or baseline_test
+        if identity is None:
+            continue
+        decision = (
+            _grid_decision(candidate_validation, candidate_test, baseline_test)
+            if candidate_validation is not None
+            and candidate_test is not None
+            and baseline_test is not None
+            else "MISSING_SPLIT"
+        )
+        rows.append(
+            {
+                "timeframe": identity["timeframe"],
+                "plan": identity["plan"].lower(),
+                "decision": decision,
+                "candidate": candidate,
+                **_scope_fields(candidate_validation, "validation"),
+                **_scope_fields(candidate_test, "test"),
+                **_scope_fields(baseline_test, "baselineTest"),
+            }
+        )
+    rows.sort(key=lambda row: (row["timeframe"], row["plan"]))
+    return rows
+
+
+def _metric_fields(log_path: Path, stage: str, label: str) -> list[str]:
+    if not label or not log_path.is_file():
+        return [""] * 6
+    for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        parts = line.split(",")
+        if len(parts) >= 14 and parts[0] == "STAGED" and parts[1] == stage and parts[4] == label:
+            return parts[8:14]
+    return [""] * 6
+
+
+def summarize_staged(root: Path) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for decision_path in sorted(root.rglob("decision.txt")):
+        artifact_dir = decision_path.parent
+        name = artifact_dir.name
+        if "-" not in name:
+            continue
+        plan, remainder = name.split("-", 1)
+        if "-" not in remainder:
+            continue
+        timeframe = remainder.split("-", 1)[0]
+        decision = decision_path.read_text(encoding="utf-8", errors="replace").strip()
+        winner_path = artifact_dir / "winner.txt"
+        candidate = (
+            winner_path.read_text(encoding="utf-8", errors="replace").strip()
+            if winner_path.is_file()
+            else ""
+        )
+        row = {
+            "plan": plan,
+            "timeframe": timeframe,
+            "decision": decision,
+            "candidate": candidate,
+        }
+        for prefix, stage, label, filename in (
+            ("train", "TRAIN", candidate, "train.log"),
+            ("validation", "VALIDATION", candidate, "validation.log"),
+            ("test", "TEST", candidate, "test.log"),
+        ):
+            fields = _metric_fields(artifact_dir / filename, stage, label)
+            for key, value in zip(
+                ("Trades", "WinRate", "NetR", "ExpectancyR", "ProfitFactor", "MaxDdR"),
+                fields,
+            ):
+                row[f"{prefix}{key}"] = value
+        baseline_fields = _metric_fields(artifact_dir / "test.log", "TEST", "baseline-current")
+        for key, value in zip(
+            ("Trades", "WinRate", "NetR", "ExpectancyR", "ProfitFactor", "MaxDdR"),
+            baseline_fields,
+        ):
+            row[f"baselineTest{key}"] = value
+        rows.append(row)
+    rows.sort(key=lambda row: (row["timeframe"], row["plan"]))
+    return rows
+
+
+def summarize(root: Path, output_dir: Path) -> list[Path]:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    written: list[Path] = []
+    baseline_rows = summarize_baseline(root)
+    if baseline_rows:
+        path = output_dir / "baseline-summary.csv"
+        _write_csv(path, BASELINE_COLUMNS, baseline_rows)
+        written.append(path)
+    grid_rows = summarize_grid(root)
+    if grid_rows:
+        path = output_dir / "grid-summary.csv"
+        _write_csv(path, GRID_COLUMNS, grid_rows)
+        written.append(path)
+    staged_rows = summarize_staged(root)
+    if staged_rows:
+        path = output_dir / "staged-summary.csv"
+        _write_csv(path, STAGED_COLUMNS, staged_rows)
+        written.append(path)
+    return written
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if len(args) != 2:
+        print(
+            "usage: python3 -m scripts.research.summarize_evaluation INPUT_ROOT OUTPUT_DIR",
+            file=sys.stderr,
+        )
+        return 2
+    root = Path(args[0])
+    output_dir = Path(args[1])
+    if not root.is_dir():
+        print(f"input root is not a directory: {root}", file=sys.stderr)
+        return 1
+    written = summarize(root, output_dir)
+    if not written:
+        print(f"no recognised evaluation logs under {root}", file=sys.stderr)
+        return 1
+    for path in written:
+        print(f"wrote {path.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

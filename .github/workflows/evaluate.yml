@@ -1,0 +1,69 @@
+name: evaluate
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Run id whose encrypted result artifacts should be evaluated
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: evaluate-${{ inputs.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install age
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends age
+
+      - name: Download encrypted results
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id must be an integer"; exit 1; }
+          mkdir -p encrypted tree summary
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir encrypted
+
+      - name: Decrypt and summarize
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          RESULTS_AGE_KEY: ${{ secrets.RESULTS_AGE_KEY }}
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          [[ -n "$RESULTS_AGE_KEY" ]] || { echo "secret RESULTS_AGE_KEY is not set"; exit 1; }
+          [[ "$RESULTS_AGE_RECIPIENT" == age1* ]] || { echo "variable RESULTS_AGE_RECIPIENT is not set"; exit 1; }
+          umask 077
+          key="$RUNNER_TEMP/results-age-key.txt"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RESULTS_AGE_KEY" >"$key"
+          count=0
+          while IFS= read -r archive; do
+            age --decrypt --identity "$key" "$archive" | tar -xf - -C tree
+            count=$((count + 1))
+          done < <(find encrypted -type f -name '*.tar.age' | sort)
+          (( count > 0 )) || { echo "no encrypted result artifacts found in run $RUN_ID"; exit 1; }
+          echo "decrypted artifacts: $count"
+          python3 -m scripts.research.summarize_evaluation tree summary
+          tar -czf "evaluation-$RUN_ID.tar.gz" -C summary .
+          age --recipient "$RESULTS_AGE_RECIPIENT" --output "evaluation-$RUN_ID.tar.gz.age" "evaluation-$RUN_ID.tar.gz"
+          rm -rf encrypted tree summary "evaluation-$RUN_ID.tar.gz"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evaluation-summary-${{ inputs.run_id }}
+          path: evaluation-${{ inputs.run_id }}.tar.gz.age
+          if-no-files-found: error
+          retention-days: 7

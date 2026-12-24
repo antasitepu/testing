@@ -1,0 +1,205 @@
+import csv
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.research import summarize_evaluation as summary
+
+
+def read_csv(path):
+    with path.open(encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+class BaselineSummaryTest(unittest.TestCase):
+    def test_extracts_metrics_and_symbol_from_baseline_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            root.mkdir()
+            log = root / "baseline-15m-RSI.log"
+            case = {
+                "timeframe": "15m",
+                "plan": "RSI",
+                "metrics": {
+                    "totalTrades": 12,
+                    "winRate": "0.5",
+                    "netReturnR": "1.2",
+                    "expectancyR": "0.1",
+                    "profitFactor": "1.3",
+                    "maxDrawdownR": "0.4",
+                    "ambiguousIntrabarCount": 0,
+                    "longTrades": 6,
+                    "shortTrades": 6,
+                },
+            }
+            log.write_text(
+                "\n".join(
+                    [
+                        "DATASET,XAUUSD,15m,1,2,3,4,0,commodity-session-policy-v2,commodity-overrides-v2,hash",
+                        'BASELINE_PROTOCOL,{"cutoff": 999}',
+                        "BASELINE_CASE," + json.dumps(case),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            output = Path(directory) / "summary"
+            written = summary.summarize(root, output)
+            self.assertEqual([path.name for path in written], ["baseline-summary.csv"])
+            rows = read_csv(output / "baseline-summary.csv")
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["symbol"], "XAUUSD")
+            self.assertEqual(rows[0]["plan"], "RSI")
+            self.assertEqual(rows[0]["netR"], "1.2")
+            self.assertEqual(rows[0]["cutoff"], "999")
+
+
+def split_lines(timeframe, plan, label, validation, test):
+    header = (
+        "split,timeframe,plan,label,start,end,candles,trades,winRate,netR,"
+        "expectancyR,profitFactor,maxDdR,excludedBoundaryTrades,hardStops"
+    )
+
+    def line(stage, entry, net_r, expectancy, profit_factor, drawdown):
+        return ",".join(
+            [
+                stage,
+                timeframe,
+                plan,
+                label,
+                "0",
+                "1",
+                "10",
+                str(entry),
+                "0.5",
+                str(net_r),
+                str(expectancy),
+                str(profit_factor),
+                str(drawdown),
+                "0",
+                "0",
+            ]
+        )
+
+    return [
+        header,
+        line("validation", validation["trades"], validation["netR"], validation["expectancyR"], validation["profitFactor"], validation["maxDdR"]),
+        line("test", test["trades"], test["netR"], test["expectancyR"], test["profitFactor"], test["maxDdR"]),
+    ]
+
+
+class GridSummaryTest(unittest.TestCase):
+    def write_pair(self, root, plan, timeframe, candidate, baseline_test, candidate_validation, candidate_test):
+        directory = root / "test-results" / "session-clean-validation"
+        directory.mkdir(parents=True, exist_ok=True)
+        baseline_validation = {
+            "trades": 40,
+            "netR": "1.0",
+            "expectancyR": "0.02",
+            "profitFactor": "1.1",
+            "maxDdR": "4.0",
+        }
+        lines = split_lines(
+            timeframe,
+            plan,
+            "baseline-current",
+            baseline_validation,
+            baseline_test,
+        )
+        lines += split_lines(
+            timeframe,
+            plan,
+            candidate,
+            candidate_validation,
+            candidate_test,
+        )
+        (directory / f"{plan.lower()}-{timeframe}-pair.log").write_text(
+            "\n".join(lines) + "\n",
+            encoding="utf-8",
+        )
+
+    def test_gate_changed_kept_and_insufficient_sample(self):
+        metrics = {
+            "trades": 40,
+            "netR": "2.0",
+            "expectancyR": "0.05",
+            "profitFactor": "1.2",
+            "maxDdR": "3.0",
+        }
+        baseline_test = {
+            "trades": 40,
+            "netR": "1.0",
+            "expectancyR": "0.025",
+            "profitFactor": "1.1",
+            "maxDdR": "4.0",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            root.mkdir()
+            self.write_pair(root, "TREND_BREAKOUT", "1h", "candidate-win", baseline_test, metrics, metrics)
+            self.write_pair(
+                root,
+                "RSI",
+                "15m",
+                "candidate-high-dd",
+                baseline_test,
+                metrics,
+                {**metrics, "maxDdR": "5.0"},
+            )
+            self.write_pair(
+                root,
+                "SMC",
+                "5m",
+                "candidate-small-sample",
+                baseline_test,
+                metrics,
+                {**metrics, "trades": 29},
+            )
+            output = Path(directory) / "summary"
+            summary.summarize(root, output)
+            rows = read_csv(output / "grid-summary.csv")
+            decisions = {(row["timeframe"], row["plan"]): row["decision"] for row in rows}
+            self.assertEqual(decisions[("1h", "trend_breakout")], "CHANGED")
+            self.assertEqual(decisions[("15m", "rsi")], "KEPT_BASELINE")
+            self.assertEqual(decisions[("5m", "smc")], "INSUFFICIENT_SAMPLE")
+
+
+class StagedSummaryTest(unittest.TestCase):
+    def test_reads_decision_candidate_and_notional_metrics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            artifact = (
+                root
+                / "test-results"
+                / "low-timeframe-staged-tuning"
+                / "trend-1m-key"
+            )
+            artifact.mkdir(parents=True)
+            (artifact / "decision.txt").write_text("CHANGED\n", encoding="utf-8")
+            (artifact / "winner.txt").write_text("candidate-a\n", encoding="utf-8")
+            for stage, stage_upper, net_r in (
+                ("train", "TRAIN", "3.0"),
+                ("validation", "VALIDATION", "2.0"),
+            ):
+                (artifact / f"{stage}.log").write_text(
+                    f"STAGED,{stage_upper},1m,TREND_BREAKOUT,candidate-a,0,1,10,40,0.5,{net_r},0.05,1.2,3.0,0,0\n",
+                    encoding="utf-8",
+                )
+            (artifact / "test.log").write_text(
+                "STAGED,TEST,1m,TREND_BREAKOUT,candidate-a,0,1,10,40,0.5,4.0,0.05,1.2,3.0,0,0\n"
+                "STAGED,TEST,1m,TREND_BREAKOUT,baseline-current,0,1,10,40,0.5,1.0,0.02,1.1,4.0,0,0\n",
+                encoding="utf-8",
+            )
+            output = Path(directory) / "summary"
+            summary.summarize(root, output)
+            rows = read_csv(output / "staged-summary.csv")
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["decision"], "CHANGED")
+            self.assertEqual(rows[0]["candidate"], "candidate-a")
+            self.assertEqual(rows[0]["testNetR"], "4.0")
+            self.assertEqual(rows[0]["baselineTestNetR"], "1.0")
+
+
+if __name__ == "__main__":
+    unittest.main()
