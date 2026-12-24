@@ -73,7 +73,7 @@ typed_promotion_decision() {
     GOLD_TUNING_EVIDENCE_JSON="$evidence" \
         cargo test --release --lib -p gold-monitoring-server \
             print_low_timeframe_promotion_decision -- --ignored --nocapture 2>&1 \
-        | awk -F, '$1 == "DECISION" {print $2; exit}'
+        | awk -F, '$1 == "DECISION" && !printed {print $2; printed = 1}'
 }
 
 source_hash() {
