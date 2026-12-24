@@ -60,7 +60,10 @@ test("plans drawer shows six plans, persists visibility, and keeps chart state",
   await page.goto("/");
   await expect(page.locator("#live-status")).toHaveText("READY");
   const chart = page.locator("#chart");
-  const countBefore = await chart.getAttribute("data-candle-count");
+  await expect
+    .poll(async () => Number(await chart.getAttribute("data-candle-count") ?? 0))
+    .toBeGreaterThan(0);
+  const lastCandleTimeBefore = await chart.getAttribute("data-last-candle-time");
 
   await page.getByTitle("Plans").click();
   await expect(page.locator("#plans-drawer")).toHaveAttribute("data-open", "true");
@@ -75,7 +78,10 @@ test("plans drawer shows six plans, persists visibility, and keeps chart state",
   await page.getByTitle("Plans").click();
   await expect(page.locator("#plans-drawer input").first()).not.toBeChecked();
   await expect(page.locator("#plans-drawer")).toContainText("STALE");
-  expect(await chart.getAttribute("data-candle-count")).toBe(countBefore);
+  await expect
+    .poll(async () => chart.getAttribute("data-last-candle-time"))
+    .toBe(lastCandleTimeBefore);
+  expect(Number(await chart.getAttribute("data-candle-count"))).toBeGreaterThan(0);
 
   await expect
     .poll(async () => {
