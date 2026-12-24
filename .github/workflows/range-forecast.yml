@@ -115,7 +115,6 @@ jobs:
       - name: Run range forecast benchmark
         run: |
           GOLD_BASELINE_TIMEFRAMES="$TIMEFRAME" \
-          GOLD_BASELINE_PLANS="VOL_FORECAST" \
           GOLD_BASELINE_SYMBOL="XAUUSD" \
           GOLD_BASELINE_MAX_BARS="$MAX_BARS" \
           GOLD_BASELINE_CUTOFF="$VAULT_END_MS" \
