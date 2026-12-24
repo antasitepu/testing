@@ -4484,7 +4484,10 @@ fn ict_candidates(timeframe: Timeframe) -> Vec<Candidate> {
                                 sweep_max_bars_valid: 10,
                                 displacement_max_bars_valid: 5,
                                 entry_max_bars_valid,
-                                setup_age_limits: true,
+                                setup_age_limits: !matches!(
+                                    timeframe,
+                                    Timeframe::M30 | Timeframe::H1
+                                ),
                             }),
                         });
                     }
@@ -4596,7 +4599,7 @@ fn trend_breakout_candidates(timeframe: Timeframe) -> Vec<Candidate> {
                                 trailing_activation_r,
                                 chandelier_period: 22,
                                 chandelier_atr_multiplier: Decimal::new(3, 0),
-                                reentry_lock: true,
+                                reentry_lock: !matches!(timeframe, Timeframe::M1 | Timeframe::M5),
                             }),
                         });
                     }
