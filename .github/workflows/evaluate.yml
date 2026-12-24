@@ -10,6 +10,7 @@ on:
     workflows:
       - backtest
       - tuning
+      - range-forecast
     types:
       - completed
 
@@ -64,6 +65,12 @@ jobs:
           (( count > 0 )) || { echo "no encrypted result artifacts found in run $RUN_ID"; exit 1; }
           echo "decrypted artifacts: $count"
           python3 -m scripts.research.summarize_evaluation tree summary
+          mapfile -t logs < <(find tree -type f -name 'baseline-*.log' | sort)
+          if ((${#logs[@]} > 0)) && grep -q '^VOL_CASE,' "${logs[@]}"; then
+            GOLD_RESEARCH_SYMBOL=XAUUSD python3 -m scripts.research.summarize_volatility \
+              "${logs[@]}" --ledger summary/volatility-ledger.jsonl \
+              > summary/volatility-report.txt
+          fi
           tar -czf "evaluation-$RUN_ID.tar.gz" -C summary .
           age --recipient "$RESULTS_AGE_RECIPIENT" --output "evaluation-$RUN_ID.tar.gz.age" "evaluation-$RUN_ID.tar.gz"
           rm -rf encrypted tree summary "evaluation-$RUN_ID.tar.gz"
