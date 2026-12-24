@@ -934,20 +934,24 @@ fn paxg_windows_end_where_xauusdt_history_begins() {
 }
 
 #[test]
-fn spot_gold_windows_end_where_xauusdt_history_begins() {
+fn exness_xauusd_windows_cover_the_released_dataset() {
     let dates: ResearchWindowDates =
         serde_json::from_str(research_windows_config("XAUUSD")).unwrap();
     let windows = ResearchWindows::from_dates(&dates).unwrap();
-    // Spot history stops at the XAUUSDT listing; the XAUUSDT windows stay untouched.
-    assert_eq!(windows.vault_start, 1_765_411_200_000);
+    // Exness XAUUSD history starts 2024-05-01; the vault starts after the
+    // current dataset cutoff 1798070399999.
     assert_eq!(
-        windows.train_start, 1_262_304_000_000,
-        "train starts 2010-01-01"
+        windows.train_start, 1_717_200_000_000,
+        "train starts 2024-06-01"
     );
+    assert_eq!(windows.vault_start, 1_798_070_400_000);
     assert_eq!(
-        windows.test_start, 1_640_995_200_000,
-        "test starts 2022-01-01"
+        windows.test_start, 1_775_001_600_000,
+        "test starts 2026-04-01"
     );
+    assert!(windows.train_start < windows.validation_start);
+    assert!(windows.validation_start < windows.test_start);
+    assert!(windows.test_start < windows.vault_start);
 }
 
 #[test]

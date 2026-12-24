@@ -567,7 +567,7 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
     RuntimeProfileCatalogEntry {
         plan,
         timeframe,
-        enabled: !research_only(plan),
+        enabled: runtime_enabled(plan),
         algorithm_version: runtime_algorithm_version(plan),
         parameter_version: runtime_parameter_version(plan, timeframe),
         parameters: default_parameters(plan, timeframe),
@@ -584,11 +584,12 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
 }
 
 /// Research candidates stay disabled in production until they pass the sealed
-/// test window and the vault.
-const fn research_only(plan: PlanKind) -> bool {
+/// test window and the vault. RSI and Mean Reversion were also disabled after
+/// the Exness XAUUSD baseline review showed consistently negative results.
+const fn runtime_enabled(plan: PlanKind) -> bool {
     matches!(
         plan,
-        PlanKind::SessionBreakout | PlanKind::VolatilitySqueeze
+        PlanKind::Ict | PlanKind::Smc | PlanKind::Quasimodo | PlanKind::TrendBreakout
     )
 }
 

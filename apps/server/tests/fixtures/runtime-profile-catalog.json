@@ -581,7 +581,7 @@
   {
     "plan": "RSI",
     "timeframe": "1m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "RSI-runtime-v4",
     "parameterVersion": "RSI-1m-runtime-v3-pp1-pc1",
     "parameters": {
@@ -625,7 +625,7 @@
   {
     "plan": "RSI",
     "timeframe": "5m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "RSI-runtime-v4",
     "parameterVersion": "RSI-5m-runtime-v3-pp1-pc1",
     "parameters": {
@@ -669,7 +669,7 @@
   {
     "plan": "RSI",
     "timeframe": "15m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "RSI-runtime-v4",
     "parameterVersion": "RSI-15m-runtime-v2-pp1-pc1",
     "parameters": {
@@ -713,7 +713,7 @@
   {
     "plan": "RSI",
     "timeframe": "30m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "RSI-runtime-v4",
     "parameterVersion": "RSI-30m-runtime-v2-pp1-pc1",
     "parameters": {
@@ -757,7 +757,7 @@
   {
     "plan": "RSI",
     "timeframe": "1h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "RSI-runtime-v4",
     "parameterVersion": "RSI-1h-runtime-v2-pp1-pc1",
     "parameters": {
@@ -801,7 +801,7 @@
   {
     "plan": "RSI",
     "timeframe": "4h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "RSI-runtime-v4",
     "parameterVersion": "RSI-4h-runtime-v3-pp1-pc1",
     "parameters": {
@@ -845,7 +845,7 @@
   {
     "plan": "RSI",
     "timeframe": "1d",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "RSI-runtime-v4",
     "parameterVersion": "RSI-1d-runtime-v2-pp1-pc1",
     "parameters": {
@@ -1480,7 +1480,7 @@
   {
     "plan": "MEAN_REVERSION",
     "timeframe": "1m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "MEAN_REVERSION-runtime-v5",
     "parameterVersion": "MEAN_REVERSION-1m-runtime-v3-pp1-pc1",
     "parameters": {
@@ -1524,7 +1524,7 @@
   {
     "plan": "MEAN_REVERSION",
     "timeframe": "5m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "MEAN_REVERSION-runtime-v5",
     "parameterVersion": "MEAN_REVERSION-5m-runtime-v2-pp1-pc1",
     "parameters": {
@@ -1568,7 +1568,7 @@
   {
     "plan": "MEAN_REVERSION",
     "timeframe": "15m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "MEAN_REVERSION-runtime-v5",
     "parameterVersion": "MEAN_REVERSION-15m-runtime-v2-pp1-pc1",
     "parameters": {
@@ -1612,7 +1612,7 @@
   {
     "plan": "MEAN_REVERSION",
     "timeframe": "30m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "MEAN_REVERSION-runtime-v5",
     "parameterVersion": "MEAN_REVERSION-30m-runtime-v1-pp1-pc1",
     "parameters": {
@@ -1656,7 +1656,7 @@
   {
     "plan": "MEAN_REVERSION",
     "timeframe": "1h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "MEAN_REVERSION-runtime-v5",
     "parameterVersion": "MEAN_REVERSION-1h-runtime-v1-pp1-pc1",
     "parameters": {
@@ -1700,7 +1700,7 @@
   {
     "plan": "MEAN_REVERSION",
     "timeframe": "4h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "MEAN_REVERSION-runtime-v5",
     "parameterVersion": "MEAN_REVERSION-4h-runtime-v3-pp1-pc1",
     "parameters": {
@@ -1744,7 +1744,7 @@
   {
     "plan": "MEAN_REVERSION",
     "timeframe": "1d",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "MEAN_REVERSION-runtime-v5",
     "parameterVersion": "MEAN_REVERSION-1d-runtime-v1-pp1-pc1",
     "parameters": {

@@ -59,6 +59,23 @@ GRID_COLUMNS = [
     "baselineTestMaxDdR",
 ]
 
+VOLATILITY_COLUMNS = [
+    "symbol",
+    "timeframe",
+    "volVersion",
+    "model",
+    "role",
+    "window",
+    "status",
+    "horizonBars",
+    "origins",
+    "skipped",
+    "mse",
+    "mae",
+    "meanError",
+    "coefficients",
+]
+
 STAGED_COLUMNS = [
     "plan",
     "timeframe",
@@ -288,6 +305,39 @@ def _metric_fields(log_path: Path, stage: str, label: str) -> list[str]:
     return [""] * 6
 
 
+def summarize_volatility(root: Path) -> list[dict[str, str]]:
+    rows: dict[tuple[str, str, str, str, str], dict[str, str]] = {}
+    for log_path in sorted(root.rglob("baseline-*.log")):
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.startswith("VOL_CASE,"):
+                continue
+            value = json.loads(line.split(",", 1)[1])
+            key = (
+                str(value.get("symbol", "")),
+                str(value.get("timeframe", "")),
+                str(value.get("volVersion", "")),
+                str(value.get("model", "")),
+                str(value.get("window", "")),
+            )
+            rows[key] = {
+                "symbol": key[0],
+                "timeframe": key[1],
+                "volVersion": key[2],
+                "model": key[3],
+                "role": str(value.get("role", "")),
+                "window": key[4],
+                "status": str(value.get("status", "")),
+                "horizonBars": str(value.get("horizonBars", "")),
+                "origins": str(value.get("origins", "")),
+                "skipped": str(value.get("skipped", "")),
+                "mse": str(value.get("mse", "")),
+                "mae": str(value.get("mae", "")),
+                "meanError": str(value.get("meanError", "")),
+                "coefficients": json.dumps(value.get("coefficients", [])),
+            }
+    return sorted(rows.values(), key=lambda row: (row["timeframe"], row["model"], row["window"]))
+
+
 def summarize_staged(root: Path) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for decision_path in sorted(root.rglob("decision.txt")):
@@ -351,6 +401,11 @@ def summarize(root: Path, output_dir: Path) -> list[Path]:
     if staged_rows:
         path = output_dir / "staged-summary.csv"
         _write_csv(path, STAGED_COLUMNS, staged_rows)
+        written.append(path)
+    volatility_rows = summarize_volatility(root)
+    if volatility_rows:
+        path = output_dir / "volatility-summary.csv"
+        _write_csv(path, VOLATILITY_COLUMNS, volatility_rows)
         written.append(path)
     return written
 

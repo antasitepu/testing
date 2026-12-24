@@ -165,6 +165,39 @@ class GridSummaryTest(unittest.TestCase):
             self.assertEqual(decisions[("5m", "smc")], "INSUFFICIENT_SAMPLE")
 
 
+class VolatilitySummaryTest(unittest.TestCase):
+    def test_extracts_vol_case_lines_into_csv(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            root.mkdir()
+            line = {
+                "symbol": "XAUUSD",
+                "timeframe": "15m",
+                "volVersion": "vol-v1",
+                "model": "HAR_RANGE_SEASONAL",
+                "role": "candidate",
+                "window": "validation",
+                "status": "OK",
+                "horizonBars": 24,
+                "origins": 100,
+                "skipped": 0,
+                "mse": 0.123,
+                "mae": 0.2,
+                "meanError": 0.01,
+                "coefficients": [1.0, 2.0],
+            }
+            (root / "baseline-15m-VOL_FORECAST.log").write_text(
+                "VOL_CASE," + json.dumps(line) + "\n", encoding="utf-8"
+            )
+            output = Path(directory) / "summary"
+            summary.summarize(root, output)
+            rows = read_csv(output / "volatility-summary.csv")
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["symbol"], "XAUUSD")
+            self.assertEqual(rows[0]["model"], "HAR_RANGE_SEASONAL")
+            self.assertEqual(rows[0]["mse"], "0.123")
+
+
 class StagedSummaryTest(unittest.TestCase):
     def test_reads_decision_candidate_and_notional_metrics(self):
         with tempfile.TemporaryDirectory() as directory:

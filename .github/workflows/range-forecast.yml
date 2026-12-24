@@ -1,0 +1,202 @@
+name: range-forecast
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_tag:
+        description: Release tag of the Exness XAUUSD dataset in the private data repository
+        required: true
+        default: dataset-exness-xauusd-20261223-v1
+      max_bars:
+        description: Evaluated bars per timeframe (GOLD_BASELINE_MAX_BARS)
+        default: "100000"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: range-forecast-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Last fully closed UTC day in the Exness XAUUSD dataset.
+  VAULT_END_MS: "1798070399999"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      timeframes: '["15m","30m","1h"]'
+    steps:
+      - name: Validate inputs
+        env:
+          MAX_BARS: ${{ inputs.max_bars }}
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+        run: |
+          [[ "$RESULTS_AGE_RECIPIENT" == age1* ]] || { echo "RESULTS_AGE_RECIPIENT is not set"; exit 1; }
+          [[ "$MAX_BARS" =~ ^[0-9]+$ ]] || { echo "max_bars must be an integer"; exit 1; }
+
+  volatility:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        timeframe: ${{ fromJSON(needs.plan.outputs.timeframes) }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gold
+          POSTGRES_PASSWORD: gold
+          POSTGRES_DB: gold
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gold"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://gold:gold@localhost:5432/gold
+      CARGO_TERM_COLOR: never
+      TIMEFRAME: ${{ matrix.timeframe }}
+      MAX_BARS: ${{ inputs.max_bars }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Download dataset
+        env:
+          GH_TOKEN: ${{ secrets.DATASET_TOKEN }}
+          DATASET_REPO: ${{ vars.DATASET_REPO }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo "secret DATASET_TOKEN is missing or empty"; exit 1; }
+          [[ -n "$DATASET_REPO" ]] || { echo "variable DATASET_REPO is not set"; exit 1; }
+          gh release download "$DATASET_TAG" --repo "$DATASET_REPO" --pattern dataset.tar.gz --dir dataset
+          tar -xzf dataset/dataset.tar.gz -C dataset
+          (cd dataset && sha256sum -c SHA256SUMS)
+          cat dataset/MANIFEST
+
+      - name: Create schema
+        run: >-
+          cargo run --release --locked -p gold-monitoring-server --example migrate_from_source --
+          --database-url "$DATABASE_URL" --source migrations
+
+      - name: Load dataset
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq postgresql-client; }
+          for table in markets candles market_sessions; do
+            columns="$(head -n 1 "dataset/$table.csv")"
+            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+              -c "\copy $table ($columns) FROM 'dataset/$table.csv' CSV HEADER"
+          done
+
+      - name: Vault guard
+        run: |
+          max_close="$(psql "$DATABASE_URL" -X -At -c 'SELECT COALESCE(MAX(close_time), 0) FROM candles')"
+          echo "latest candle close: $max_close, vault boundary: $VAULT_END_MS"
+          (( max_close <= VAULT_END_MS )) || { echo "dataset reaches into the vault"; exit 1; }
+          loaded_symbols="$(psql "$DATABASE_URL" -X -At -c "SELECT string_agg(DISTINCT symbol, ',' ORDER BY symbol) FROM candles")"
+          [[ "$loaded_symbols" == "XAUUSD" ]] || { echo "dataset symbols '$loaded_symbols' are not XAUUSD"; exit 1; }
+
+      - name: Run range forecast benchmark
+        run: |
+          GOLD_BASELINE_TIMEFRAMES="$TIMEFRAME" \
+          GOLD_BASELINE_PLANS="VOL_FORECAST" \
+          GOLD_BASELINE_SYMBOL="XAUUSD" \
+          GOLD_BASELINE_MAX_BARS="$MAX_BARS" \
+          GOLD_BASELINE_CUTOFF="$VAULT_END_MS" \
+          GOLD_BASELINE_RAW_WINDOW="1000" \
+          GOLD_BASELINE_VOLATILITY="1" \
+          cargo test --release --locked -p gold-monitoring-server --lib \
+            print_runtime_baseline_from_database -- --ignored --nocapture \
+            > "baseline-$TIMEFRAME-VOL_FORECAST.log" 2>&1
+
+      - name: Encrypt results
+        if: always()
+        env:
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+        run: |
+          name="vol-$TIMEFRAME"
+          [[ -f "baseline-$TIMEFRAME-VOL_FORECAST.log" ]] || exit 0
+          command -v age >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq age; }
+          jq -n --arg timeframe "$TIMEFRAME" --arg dataset "$DATASET_TAG" \
+            --arg maxBars "$MAX_BARS" --arg symbol XAUUSD \
+            --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            '{suite: "VOL_FORECAST", timeframe: $timeframe, datasetTag: $dataset, maxBars: $maxBars, symbol: $symbol, publicCommit: $commit, runId: $run}' \
+            >"run-info-$name.json"
+          tar -cf "results-$name.tar" "baseline-$TIMEFRAME-VOL_FORECAST.log" "run-info-$name.json"
+          age -r "$RESULTS_AGE_RECIPIENT" -o "results-$name.tar.age" "results-$name.tar"
+          rm -f "results-$name.tar" "baseline-$TIMEFRAME-VOL_FORECAST.log"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-vol-${{ matrix.timeframe }}
+          path: results-*.tar.age
+          if-no-files-found: ignore
+          retention-days: 3
+
+  evaluate:
+    needs: volatility
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install age
+        run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends age
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-vol-*
+          path: encrypted
+          merge-multiple: false
+
+      - name: Decrypt and summarize range forecast results
+        env:
+          RESULTS_AGE_KEY: ${{ secrets.RESULTS_AGE_KEY }}
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          [[ -n "$RESULTS_AGE_KEY" ]] || { echo "secret RESULTS_AGE_KEY is not set"; exit 1; }
+          [[ "$RESULTS_AGE_RECIPIENT" == age1* ]] || { echo "variable RESULTS_AGE_RECIPIENT is not set"; exit 1; }
+          umask 077
+          key="$RUNNER_TEMP/results-age-key.txt"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RESULTS_AGE_KEY" >"$key"
+          mkdir -p tree summary
+          count=0
+          while IFS= read -r archive; do
+            age --decrypt --identity "$key" "$archive" | tar -xf - -C tree
+            count=$((count + 1))
+          done < <(find encrypted -type f -name '*.tar.age' | sort)
+          (( count > 0 )) || { echo "no encrypted result artifacts found"; exit 1; }
+          echo "decrypted artifacts: $count"
+          python3 -m scripts.research.summarize_evaluation tree summary
+          tar -czf "evaluation-range-forecast.tar.gz" -C summary .
+          age --recipient "$RESULTS_AGE_RECIPIENT" --output "evaluation-range-forecast-${{ github.run_id }}.tar.gz.age" "evaluation-range-forecast.tar.gz"
+          rm -rf encrypted tree summary "evaluation-range-forecast.tar.gz"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: evaluation-range-forecast
+          path: evaluation-range-forecast-${{ github.run_id }}.tar.gz.age
+          if-no-files-found: error
+          retention-days: 7

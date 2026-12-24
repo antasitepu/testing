@@ -1,7 +1,7 @@
 {
-  "version": "research-windows-xauusd-v1",
-  "trainStart": "2010-01-01",
-  "validationStart": "2019-01-01",
-  "testStart": "2022-01-01",
-  "vaultStart": "2025-12-11"
+  "version": "research-windows-exness-xauusd-v1",
+  "trainStart": "2024-06-01",
+  "validationStart": "2025-07-01",
+  "testStart": "2026-04-01",
+  "vaultStart": "2026-12-24"
 }

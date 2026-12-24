@@ -81,17 +81,35 @@ fn runtime_profile_contract_matches_fixture() {
 fn research_plans_are_disabled_in_production() {
     let catalog = RuntimeProfileCatalog::current().unwrap();
     for entry in catalog.entries() {
-        let research = matches!(
+        let disabled = matches!(
             entry.plan,
-            PlanKind::SessionBreakout | PlanKind::VolatilitySqueeze
+            PlanKind::SessionBreakout
+                | PlanKind::VolatilitySqueeze
+                | PlanKind::Rsi
+                | PlanKind::MeanReversion
         );
         assert_eq!(
-            entry.enabled, !research,
+            entry.enabled, !disabled,
             "{:?} {:?}",
             entry.plan, entry.timeframe
         );
         if entry.plan == PlanKind::SessionBreakout {
             assert!(entry.required_timeframes.is_empty());
+        }
+    }
+}
+
+#[test]
+fn exness_negative_plans_are_disabled_in_production() {
+    let catalog = RuntimeProfileCatalog::current().unwrap();
+    for entry in catalog.entries() {
+        let disabled = matches!(entry.plan, PlanKind::Rsi | PlanKind::MeanReversion);
+        if disabled {
+            assert!(
+                !entry.enabled,
+                "{:?} {:?} should stay disabled",
+                entry.plan, entry.timeframe
+            );
         }
     }
 }
