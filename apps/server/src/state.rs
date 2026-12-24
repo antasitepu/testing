@@ -25,6 +25,7 @@ pub struct AppState {
     /// Display-only range forecast; `None` when no model file is configured.
     pub range_forecast: Option<Arc<RangeForecaster>>,
     /// Application login; `None` leaves the API open, for loopback-only use.
+    pub(crate) turnstile: Option<(Arc<crate::config::TurnstileConfig>, reqwest::Client)>,
     pub auth: Option<Arc<AuthService>>,
     pub default_history_limit: u16,
 }
@@ -53,6 +54,7 @@ impl AppState {
             runtime_health: RuntimeHealthReader::starting(0),
             range_forecast: None,
             auth: None,
+            turnstile: None,
             default_history_limit,
         }
     }

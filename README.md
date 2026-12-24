@@ -1,6 +1,6 @@
 # Gold Monitoring
 
-Analysis plans and the backtest engine for XAUUSDT, published so backtests can
+Analysis plans and the backtest engine for Exness XAUUSD, published so backtests can
 run on GitHub Actions.
 
 This repository is a one-way snapshot of a private repository. It holds only

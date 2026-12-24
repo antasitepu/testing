@@ -154,8 +154,9 @@ async fn tuning_test_pool() -> (PgPool, OwnedMutexGuard<()>) {
     sqlx::query(
         "INSERT INTO markets \
              (symbol, enabled, status, price_tick, onboard_time, session_market) \
-             VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+             VALUES ($1, TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
+    .bind(tuning_symbol().as_str())
     .execute(&pool)
     .await
     .expect("seed market");
@@ -178,7 +179,7 @@ async fn seed_tuning_session(pool: &PgPool, status: &str, start: i64, end: i64) 
 
 async fn seed_tuning_candle(pool: &PgPool, open_time: i64, close: i64) {
     let candle = market_domain::Candle::new(
-        Symbol::new("XAUUSDT").expect("symbol"),
+        tuning_symbol(),
         Timeframe::M1,
         open_time,
         open_time + Timeframe::M1.duration_ms() - 1,
@@ -202,7 +203,7 @@ async fn tuning_candle_loader_excludes_no_trading_session_rows() {
     seed_tuning_candle(&pool, 0, 4_100).await;
     seed_tuning_candle(&pool, 60_000, 4_200).await;
 
-    let candles = load_candles(&pool, &Symbol::new("XAUUSDT").unwrap(), Timeframe::M1, 10).await;
+    let candles = load_candles(&pool, &tuning_symbol(), Timeframe::M1, 10).await;
 
     assert_eq!(candles.len(), 1);
     assert_eq!(candles[0].open_time, 0);
@@ -221,9 +222,7 @@ async fn tuning_candle_loader_rejects_rows_without_session_history() {
         "commodity-session-policy-v2",
         "commodity-overrides-v1",
     );
-    let result = loader
-        .load(&Symbol::new("XAUUSDT").unwrap(), Timeframe::M1, None, 10)
-        .await;
+    let result = loader.load(&tuning_symbol(), Timeframe::M1, None, 10).await;
 
     assert!(result.is_err());
     pool.close().await;
@@ -238,11 +237,13 @@ async fn print_active_execution_tracker_states_from_database() {
         .connect(&database_url)
         .await
         .expect("connect DATABASE_URL");
+    let symbol = tuning_symbol();
     let latest = sqlx::query(
         "SELECT close_time, close FROM candles \
-             WHERE symbol = 'XAUUSDT' AND interval = '1m' \
+             WHERE symbol = $1 AND interval = '1m' \
              ORDER BY open_time DESC LIMIT 1",
     )
+    .bind(symbol.as_str())
     .fetch_one(&pool)
     .await
     .expect("latest candle");
@@ -264,13 +265,14 @@ async fn print_active_execution_tracker_states_from_database() {
              FROM signals s \
              JOIN tracker_states ts ON ts.signal_id = s.signal_id \
              LEFT JOIN virtual_trades vt ON vt.signal_id = s.signal_id \
-             WHERE s.symbol = 'XAUUSDT' \
+             WHERE s.symbol = $1 \
                AND ts.state->>'setupState' = 'ENTRY_AVAILABLE' \
                AND ts.state->>'tradeState' = 'NOT_ENTERED' \
                AND vt.signal_id IS NULL \
              ORDER BY s.created_at DESC, s.signal_id DESC \
              LIMIT 20",
     )
+    .bind(symbol.as_str())
     .fetch_all(&pool)
     .await
     .expect("active states");
@@ -308,7 +310,7 @@ async fn print_scalping_runtime_replay_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let scalping_timeframes = [Timeframe::M1, Timeframe::M5, Timeframe::M15];
     let mut load_timeframes = std::collections::BTreeSet::new();
     for timeframe in scalping_timeframes {
@@ -440,7 +442,7 @@ async fn print_scalping_runtime_replay_from_database() {
 
 #[test]
 fn default_runtime_profiles_use_backtested_ict_rsi_qm_smc_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let ict = default_runtime_profile(release_id, symbol.clone(), PlanKind::Ict, Timeframe::M1)
         .expect("ict profile");
@@ -506,7 +508,7 @@ fn default_runtime_profiles_use_backtested_ict_rsi_qm_smc_parameters() {
 
 #[test]
 fn partial_close_runtime_profiles_use_isolated_versions() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     for (plan, expected_algorithm) in [
         (PlanKind::Ict, "ICT-runtime-v8"),
@@ -525,7 +527,7 @@ fn partial_close_runtime_profiles_use_isolated_versions() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_ict_m5_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile = default_runtime_profile(release_id, symbol, PlanKind::Ict, Timeframe::M5)
         .expect("ict 5m profile");
@@ -549,7 +551,7 @@ fn default_runtime_profile_uses_tuned_ict_m5_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_ict_m30_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile = default_runtime_profile(release_id, symbol, PlanKind::Ict, Timeframe::M30)
         .expect("ict 30m profile");
@@ -575,7 +577,7 @@ fn default_runtime_profile_uses_tuned_ict_m30_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_smc_m5_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile = default_runtime_profile(release_id, symbol, PlanKind::Smc, Timeframe::M5)
         .expect("smc 5m profile");
@@ -594,7 +596,7 @@ fn default_runtime_profile_uses_tuned_smc_m5_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_smc_m15_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile = default_runtime_profile(release_id, symbol, PlanKind::Smc, Timeframe::M15)
         .expect("smc 15m profile");
@@ -613,7 +615,7 @@ fn default_runtime_profile_uses_tuned_smc_m15_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_rsi_h4_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile = default_runtime_profile(release_id, symbol, PlanKind::Rsi, Timeframe::H4)
         .expect("rsi h4 profile");
@@ -633,7 +635,7 @@ fn default_runtime_profile_uses_tuned_rsi_h4_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_long_run_viable_rsi_m1_m5_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
 
     let m1 = default_runtime_profile(release_id, symbol.clone(), PlanKind::Rsi, Timeframe::M1)
@@ -663,7 +665,7 @@ fn default_runtime_profile_uses_long_run_viable_rsi_m1_m5_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_qm_m5_m15_and_m30_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let m5 = default_runtime_profile(
         release_id,
@@ -720,7 +722,7 @@ fn default_runtime_profile_uses_tuned_qm_m5_m15_and_m30_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_long_run_viable_trend_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let cases = [
         (
@@ -819,7 +821,7 @@ fn default_runtime_profile_uses_long_run_viable_trend_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_mean_m1_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile =
         default_runtime_profile(release_id, symbol, PlanKind::MeanReversion, Timeframe::M1)
@@ -841,7 +843,7 @@ fn default_runtime_profile_uses_tuned_mean_m1_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_mean_m5_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile =
         default_runtime_profile(release_id, symbol, PlanKind::MeanReversion, Timeframe::M5)
@@ -863,7 +865,7 @@ fn default_runtime_profile_uses_tuned_mean_m5_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_mean_m15_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile =
         default_runtime_profile(release_id, symbol, PlanKind::MeanReversion, Timeframe::M15)
@@ -885,7 +887,7 @@ fn default_runtime_profile_uses_tuned_mean_m15_parameters() {
 
 #[test]
 fn default_runtime_profile_uses_tuned_mean_h4_parameters() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(1);
     let profile =
         default_runtime_profile(release_id, symbol, PlanKind::MeanReversion, Timeframe::H4)
@@ -1185,7 +1187,7 @@ fn rsi_comparison_ready_replay_frames_include_rsi_facts() {
 #[test]
 fn runtime_fact_builder_exposes_stable_semantics_across_the_500_bar_slide() {
     let mut candles = tuning_candles(501, Timeframe::M1);
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     for (index, close_units) in [400_000_i64, 399_000, 402_000, 399_000, 400_000]
         .into_iter()
         .enumerate()
@@ -1277,7 +1279,7 @@ fn runtime_fact_builder_exposes_stable_semantics_across_the_500_bar_slide() {
 
 #[test]
 fn tuning_diagnostics_measure_only_post_exit_recovery_before_the_next_entry() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let candles = [
         market_domain::Candle::new(
             symbol.clone(),
@@ -1421,7 +1423,7 @@ fn staged_replay_end_never_crosses_its_chronological_boundary() {
 
 #[test]
 fn runtime_default_contract_rejects_stale_profile_versions() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(2);
     let catalog = RuntimeProfileCatalog::current().expect("catalog");
     let mut profiles = PlanKind::ALL
@@ -1449,7 +1451,7 @@ fn runtime_default_contract_rejects_stale_profile_versions() {
 
 #[test]
 fn runtime_profile_default_contract_rejects_stale_position_management() {
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let release_id = uuid::Uuid::from_u128(3);
     let catalog = RuntimeProfileCatalog::current().expect("catalog");
     let mut profiles = PlanKind::ALL
@@ -1621,7 +1623,7 @@ async fn print_ict_smc_grid_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let mut candles_by_timeframe = std::collections::BTreeMap::new();
     let load_timeframes = ict_smc_tuning_load_timeframes(&filter);
     for timeframe in Timeframe::ALL {
@@ -1631,14 +1633,16 @@ async fn print_ict_smc_grid_from_database() {
         let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
         if candles.len() < tuning_warmup_bars(PlanKind::Ict, timeframe) {
             println!(
-                "XAUUSDT,{},SKIP,candles={}",
+                "{},{},SKIP,candles={}",
+                symbol.as_str(),
                 timeframe.as_str(),
                 candles.len()
             );
             continue;
         }
         println!(
-            "XAUUSDT,{},LOAD,candles={}",
+            "{},{},LOAD,candles={}",
+            symbol.as_str(),
             timeframe.as_str(),
             candles.len()
         );
@@ -1817,7 +1821,7 @@ async fn print_rsi_v4_v5_grid_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
 
     for timeframe in Timeframe::ALL {
         if !filter.includes_timeframe(timeframe) {
@@ -1826,7 +1830,8 @@ async fn print_rsi_v4_v5_grid_from_database() {
         let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
         if candles.len() < tuning_warmup_bars(PlanKind::Rsi, timeframe) {
             println!(
-                "XAUUSDT,{},SKIP,candles={}",
+                "{},{},SKIP,candles={}",
+                symbol.as_str(),
                 timeframe.as_str(),
                 candles.len()
             );
@@ -1929,7 +1934,7 @@ async fn print_primitive_counts_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     println!("timeframe,candles,swings,structure,displacement,fvg,relatedFvg,liquidity,sweep");
     for timeframe in Timeframe::ALL {
         if !filter.includes_timeframe(timeframe) {
@@ -1983,7 +1988,7 @@ async fn print_ict_gate_breakdown_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let mut candles_by_timeframe = std::collections::BTreeMap::new();
     for timeframe in Timeframe::ALL {
         if !filter.includes_timeframe(timeframe) {
@@ -2189,7 +2194,7 @@ async fn print_low_timeframe_staged_tuning_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
     let split = ChronologicalBoundaries::new(candles.len()).expect("chronological split");
     let replay_end = staged_replay_end(stage, &split);
@@ -2306,7 +2311,7 @@ async fn print_selected_candidate_validation_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
     let higher_timeframe = if matches!(
         plan,
@@ -2415,7 +2420,7 @@ async fn print_rsi_qm_grid_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let mut candles_by_timeframe = std::collections::BTreeMap::new();
     for timeframe in Timeframe::ALL {
         if !filter.includes_timeframe(timeframe) {
@@ -2424,14 +2429,16 @@ async fn print_rsi_qm_grid_from_database() {
         let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
         if candles.len() < 240 {
             println!(
-                "XAUUSDT,{},SKIP,candles={}",
+                "{},{},SKIP,candles={}",
+                symbol.as_str(),
                 timeframe.as_str(),
                 candles.len()
             );
             continue;
         }
         println!(
-            "XAUUSDT,{},LOAD,candles={}",
+            "{},{},LOAD,candles={}",
+            symbol.as_str(),
             timeframe.as_str(),
             candles.len()
         );
@@ -2599,20 +2606,22 @@ async fn print_trend_mean_grid_from_database() {
         .connect(&database_url)
         .await
         .expect("connect database");
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let mut candles_by_timeframe = std::collections::BTreeMap::new();
     for timeframe in trend_mean_tuning_load_timeframes(&filter) {
         let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
         if candles.len() < tuning_warmup_bars(PlanKind::TrendBreakout, timeframe) {
             println!(
-                "XAUUSDT,{},SKIP,candles={}",
+                "{},{},SKIP,candles={}",
+                symbol.as_str(),
                 timeframe.as_str(),
                 candles.len()
             );
             continue;
         }
         println!(
-            "XAUUSDT,{},LOAD,candles={}",
+            "{},{},LOAD,candles={}",
+            symbol.as_str(),
             timeframe.as_str(),
             candles.len()
         );
@@ -3761,7 +3770,7 @@ fn tuning_candles(count: usize, timeframe: Timeframe) -> Vec<market_domain::Cand
     let pattern = [
         0, 2, 4, 6, 8, 10, 8, 6, 4, 2, -1, -3, -5, -7, -9, -11, -9, -7, -5, -3,
     ];
-    let symbol = Symbol::new("XAUUSDT").expect("symbol");
+    let symbol = tuning_symbol();
     let duration = timeframe.duration_ms();
     (0..count)
         .map(|index| {
@@ -4191,6 +4200,11 @@ fn htf_metric_counts(trades: &[BacktestTrade]) -> HtfMetricCounts {
         }
     }
     counts
+}
+
+fn tuning_symbol() -> Symbol {
+    Symbol::new(std::env::var("GOLD_TUNING_SYMBOL").unwrap_or_else(|_| "XAUUSD".to_owned()))
+        .expect("valid GOLD_TUNING_SYMBOL")
 }
 
 fn tuning_filter_from_env() -> TuningFilter {

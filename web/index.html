@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gold Monitoring</title>
+  </head>
+  <body>
+    <main id="app">
+      <div id="chart" aria-label="XAUUSD candlestick chart"></div>
+      <div id="chart-controls">
+        <label class="sr-only" for="timeframe">Timeframe</label>
+        <select id="timeframe"></select>
+        <output id="live-status" aria-live="polite">SYNCING</output>
+      </div>
+    </main>
+    <script type="module" src="/src/app.js?v=11"></script>
+  </body>
+</html>

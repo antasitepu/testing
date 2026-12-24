@@ -34,10 +34,10 @@ use analysis_storage::{
 #[cfg(test)]
 use async_trait::async_trait;
 use axum::Router;
-use binance_adapter::{BinanceRestClient, BinanceWebSocket};
 use execution_storage::{
     MonitoringRepository, ScalpingAuditRepository, TrackerRepository, VirtualTradeRepository,
 };
+use exness_adapter::{ExnessRestClient, ExnessSigner, ExnessWebSocket};
 use market_domain::{Symbol, Timeframe};
 #[cfg(test)]
 use market_service::ServiceError;
@@ -66,6 +66,7 @@ use tower_http::services::{ServeDir, ServeFile};
 pub mod execution;
 pub mod facts;
 pub mod health;
+mod live_stream;
 mod market;
 pub mod profiles;
 pub mod recovery;
@@ -145,13 +146,32 @@ where
     let scalping_audits = Arc::new(ScalpingAuditRepository::new(pool.clone()));
 
     let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(20))
         .build()?;
-    let rest = Arc::new(BinanceRestClient::new(
-        http,
-        config.binance_rest_base_url.clone(),
+    let signer = ExnessSigner::new(
+        config.exness_api_key.clone(),
+        config.exness_private_key.expose(),
+    )?;
+    let rest = Arc::new(
+        ExnessRestClient::discover(
+            http,
+            config.exness_discovery_base_url.clone(),
+            config.exness_account_id.clone(),
+            signer.clone(),
+            config.symbol.clone(),
+        )
+        .await?,
+    );
+    rest.limits().await?;
+    let symbol = config.symbol.clone();
+    let bootstrap_market = rest.market(&symbol).await?;
+    markets.upsert_market(&bootstrap_market).await?;
+    let websocket = Arc::new(ExnessWebSocket::new(
+        rest.access_point().clone(),
+        config.exness_account_id.clone(),
+        signer,
+        rest.current_price_digits(),
     ));
-    let websocket = Arc::new(BinanceWebSocket::new(config.binance_ws_base_url.clone()));
     let hub = Arc::new(MarketHub::new(2_048));
 
     let recent_sync = Arc::new(RecentSync::new(
@@ -181,16 +201,15 @@ where
         hub.clone(),
     );
     let supervisor = StreamSupervisor::new(
-        websocket,
+        Arc::new(live_stream::ExnessLiveMarketStream::new(
+            websocket,
+            rest.clone(),
+        )),
         candles.clone(),
         sessions.clone(),
         hub.clone(),
         reconciler,
     );
-
-    let symbol = Symbol::new("XAUUSDT")?;
-    let bootstrap_market = rest.market(&symbol).await?;
-    markets.upsert_market(&bootstrap_market).await?;
     sessions::prepare_historical_sessions(
         &config,
         rest.clone(),
@@ -199,7 +218,7 @@ where
         &bootstrap_market,
     )
     .await?;
-    ensure_runtime_analysis_bootstrap(&pool, &symbol).await?;
+    ensure_runtime_analysis_bootstrap(&pool, &symbol, current_unix_millis()).await?;
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
     let analysis_worker = AnalysisWorker {
@@ -247,6 +266,10 @@ where
         startup,
         supervisor,
         backfill,
+        hub.clone(),
+        sessions.clone(),
+        rest.clone(),
+        pool.clone(),
         market_symbol,
         market_shutdown,
         market_health,
@@ -283,12 +306,14 @@ where
 
     let readiness_health = runtime_health.clone();
     let readiness_pool = pool.clone();
+    let readiness_hub = hub.clone();
     let readiness_symbol = symbol.clone();
     let readiness_shutdown = shutdown_rx.clone();
     let mut readiness_task = tokio::spawn(async move {
         monitor_readiness(
             readiness_health,
             readiness_pool,
+            readiness_hub,
             readiness_symbol,
             readiness_shutdown,
         )
@@ -345,6 +370,10 @@ where
     } else {
         state
     };
+    let mut state = state;
+    if let Some(keys) = config.turnstile {
+        state.turnstile = Some((Arc::new(keys), reqwest::Client::new()));
+    }
     let app = build_router(state, &config.static_dir, config.public_host.as_deref());
     let listener = TcpListener::bind(config.bind).await?;
     tracing::info!(address = %listener.local_addr()?, "gold monitoring server listening");
@@ -395,6 +424,7 @@ fn current_unix_millis() -> i64 {
 async fn monitor_readiness(
     health: RuntimeHealth,
     pool: PgPool,
+    hub: Arc<MarketHub>,
     symbol: Symbol,
     mut shutdown: watch::Receiver<bool>,
 ) {
@@ -411,12 +441,14 @@ async fn monitor_readiness(
                 let now = current_unix_millis();
                 match load_runtime_diagnostics(&health, &pool, &symbol, now).await {
                     Ok((diagnostics, ready, reason)) => {
-                        let phase = if ready {
+                        let feed_degraded = hub.snapshot(&symbol, Timeframe::M1).await.status
+                            == market_domain::LiveStatus::Degraded;
+                        let phase = if ready && !feed_degraded {
                             RuntimePhase::Ready
                         } else {
                             RuntimePhase::CatchingUp
                         };
-                        let reason = if ready { None } else { reason };
+                        let reason = if feed_degraded { Some("market feed is degraded".to_owned()) } else { reason };
                         health.publish_diagnostics(phase, reason, diagnostics, now);
                     }
                     Err(error) => {
@@ -674,7 +706,13 @@ fn evaluation_is_current(
 pub async fn ensure_runtime_analysis_bootstrap(
     pool: &PgPool,
     symbol: &Symbol,
+    live_analysis_start_at: i64,
 ) -> Result<(), AnalysisServiceError> {
+    if live_analysis_start_at < 0 {
+        return Err(AnalysisServiceError::InvalidData(
+            "live analysis start must not be negative".to_owned(),
+        ));
+    }
     let catalog = RuntimeProfileCatalog::current()?;
     let active_release = sqlx::query(
         "SELECT r.release_id, r.mode, COUNT(p.*) AS profile_count \
@@ -712,11 +750,12 @@ pub async fn ensure_runtime_analysis_bootstrap(
     };
     sqlx::query(
         "INSERT INTO analysis_runtime_state \
-         (symbol, live_analysis_start_at, active_release_id) VALUES ($1, 0, $2) \
+         (symbol, live_analysis_start_at, active_release_id) VALUES ($1, $3, $2) \
          ON CONFLICT (symbol) DO UPDATE SET active_release_id = $2, updated_at = NOW()",
     )
     .bind(symbol.as_str())
     .bind(release_id)
+    .bind(live_analysis_start_at)
     .execute(pool)
     .await
     .map_err(|error| AnalysisServiceError::Storage {

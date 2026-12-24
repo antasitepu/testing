@@ -67,7 +67,7 @@ impl SessionRepository {
             let mut candidates = existing.clone();
             candidates.extend(incoming.into_iter().map(|session| SessionRecord {
                 session: session.clone(),
-                source: SessionSource::BinanceApi,
+                source: SessionSource::ExnessApi,
                 source_reference: None,
             }));
             let canonical = canonicalize_sessions(range_start, range_end, &candidates)
@@ -328,10 +328,7 @@ fn validate_canonical_range(
                     "canonical sessions contain a gap or overlap".to_owned(),
                 ));
             }
-            if previous.session.status == record.session.status
-                && previous.source == record.source
-                && previous.source_reference == record.source_reference
-            {
+            if previous.same_metadata(record) {
                 return Err(StorageError::InvalidData(
                     "adjacent canonical sessions with identical metadata must be merged".to_owned(),
                 ));
@@ -364,7 +361,7 @@ fn row_to_session_record(row: sqlx::postgres::PgRow) -> Result<SessionRecord, St
 
 fn session_source_text(source: SessionSource) -> &'static str {
     match source {
-        SessionSource::BinanceApi => "BINANCE_API",
+        SessionSource::ExnessApi => "EXNESS_API",
         SessionSource::DerivedWeekly => "DERIVED_WEEKLY",
         SessionSource::ManualOverride => "MANUAL_OVERRIDE",
     }
@@ -372,11 +369,31 @@ fn session_source_text(source: SessionSource) -> &'static str {
 
 fn parse_session_source(source: &str) -> Result<SessionSource, StorageError> {
     match source {
-        "BINANCE_API" => Ok(SessionSource::BinanceApi),
+        "EXNESS_API" | "BINANCE_API" => Ok(SessionSource::ExnessApi),
         "DERIVED_WEEKLY" => Ok(SessionSource::DerivedWeekly),
         "MANUAL_OVERRIDE" => Ok(SessionSource::ManualOverride),
         _ => Err(StorageError::InvalidData(format!(
             "unknown market session source {source}"
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use market_domain::SessionStatus;
+
+    #[test]
+    fn canonical_storage_preserves_distinct_exchange_revisions() {
+        let record = |start, end, revision| SessionRecord {
+            session: MarketSession::new("COMMODITY", SessionStatus::Regular, start, end, revision)
+                .unwrap(),
+            source: SessionSource::ExnessApi,
+            source_reference: None,
+        };
+        let sessions = [record(0, 10, 20), record(10, 20, 30)];
+        let canonical = canonicalize_sessions(0, 20, &sessions).unwrap();
+        assert_eq!(canonical, sessions);
+        validate_canonical_range("COMMODITY", 0, 20, &canonical).unwrap();
     }
 }

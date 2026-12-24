@@ -1,0 +1,94 @@
+[
+  {
+    "id": "diagnosis_cross_module",
+    "eligible": true,
+    "taskCategory": "diagnosis",
+    "reasonCode": "diagnosis",
+    "graphRequired": true,
+    "maximumRefinements": 1,
+    "postChangeQueryRequired": false
+  },
+  {
+    "id": "feature_route_storage",
+    "eligible": true,
+    "taskCategory": "feature",
+    "reasonCode": "feature_change",
+    "graphRequired": true,
+    "maximumRefinements": 1,
+    "postChangeQueryRequired": true
+  },
+  {
+    "id": "refactor_downstream_impact",
+    "eligible": true,
+    "taskCategory": "refactor",
+    "reasonCode": "refactor",
+    "graphRequired": true,
+    "maximumRefinements": 1,
+    "postChangeQueryRequired": true
+  },
+  {
+    "id": "review_test_discovery",
+    "eligible": true,
+    "taskCategory": "review",
+    "reasonCode": "code_review",
+    "graphRequired": true,
+    "maximumRefinements": 1,
+    "postChangeQueryRequired": false
+  },
+  {
+    "id": "git_status_bypass",
+    "eligible": false,
+    "taskCategory": "trivial_git",
+    "reasonCode": "git_status",
+    "graphRequired": false,
+    "maximumRefinements": 0,
+    "postChangeQueryRequired": false
+  },
+  {
+    "id": "documentation_exact_bypass",
+    "eligible": false,
+    "taskCategory": "trivial_exact_file",
+    "reasonCode": "trivial_exact_file",
+    "graphRequired": false,
+    "maximumRefinements": 0,
+    "postChangeQueryRequired": false
+  },
+  {
+    "id": "empty_context_fallback",
+    "eligible": true,
+    "taskCategory": "analysis",
+    "reasonCode": "code_flow",
+    "fallbackCode": "no_relevant_context",
+    "graphRequired": true,
+    "maximumRefinements": 1,
+    "postChangeQueryRequired": false
+  },
+  {
+    "id": "refresh_failure_fallback",
+    "eligible": true,
+    "taskCategory": "diagnosis",
+    "reasonCode": "diagnosis",
+    "fallbackCode": "refresh_failed",
+    "graphRequired": true,
+    "maximumRefinements": 1,
+    "postChangeQueryRequired": false
+  },
+  {
+    "id": "one_refinement_success",
+    "eligible": true,
+    "taskCategory": "analysis",
+    "reasonCode": "dependency_trace",
+    "graphRequired": true,
+    "maximumRefinements": 1,
+    "postChangeQueryRequired": false
+  },
+  {
+    "id": "post_change_verification",
+    "eligible": true,
+    "taskCategory": "feature",
+    "reasonCode": "cross_module_change",
+    "graphRequired": true,
+    "maximumRefinements": 1,
+    "postChangeQueryRequired": true
+  }
+]

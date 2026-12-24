@@ -9,14 +9,13 @@ use analysis_service::{
     ConfigurationRelease, ConfigurationStore, MaterializedProfile, ReleaseLifecycle, ValidationGate,
 };
 use analysis_storage::{ConfigurationRepository, MIGRATOR, WorkRepository};
-use axum::{
-    Json, Router,
-    extract::OriginalUri,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    routing::get,
+mod support;
+
+use gold_monitoring_server::{
+    config::{AppConfig, ExnessPrivateKey},
+    runtime,
+    session_history::SessionHistoryConfig,
 };
-use gold_monitoring_server::{config::AppConfig, runtime, session_history::SessionHistoryConfig};
 use market_domain::{Candle, ClosedCandleSource, ClosedCandleWrite, Symbol, Timeframe};
 use market_storage::CandleRepository;
 use rust_decimal::Decimal;
@@ -26,59 +25,12 @@ use std::{path::PathBuf, sync::Arc, sync::OnceLock, time::Duration};
 use tokio::{
     net::TcpListener,
     sync::{OwnedMutexGuard, oneshot},
-    task::JoinHandle,
     time::timeout,
 };
-use url::Url;
 use uuid::Uuid;
 
 const NOW_MS: i64 = 1_782_195_600_000;
 static TEST_DB_LOCK: OnceLock<Arc<tokio::sync::Mutex<()>>> = OnceLock::new();
-
-struct FixtureServer {
-    base_url: Url,
-    task: JoinHandle<()>,
-}
-
-impl Drop for FixtureServer {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-async fn fixture_handler(OriginalUri(uri): OriginalUri) -> Response {
-    let body: Value = match uri.path() {
-        "/fapi/v1/time" => json!({"serverTime": 1782151404000_i64}),
-        "/fapi/v1/exchangeInfo" => serde_json::from_str(include_str!(
-            "../../../crates/binance-adapter/tests/fixtures/exchange_info.json"
-        ))
-        .unwrap(),
-        "/fapi/v1/klines" => serde_json::from_str(include_str!(
-            "../../../crates/binance-adapter/tests/fixtures/klines.json"
-        ))
-        .unwrap(),
-        "/fapi/v1/tradingSchedule" => serde_json::from_str(include_str!(
-            "../../../crates/binance-adapter/tests/fixtures/trading_schedule.json"
-        ))
-        .unwrap(),
-        _ => return (StatusCode::NOT_FOUND, "fixture not found").into_response(),
-    };
-    Json(body).into_response()
-}
-
-async fn spawn_fixture_server() -> FixtureServer {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, Router::new().fallback(get(fixture_handler)))
-            .await
-            .unwrap();
-    });
-    FixtureServer {
-        base_url: Url::parse(&format!("http://{address}/")).unwrap(),
-        task,
-    }
-}
 
 async fn unused_loopback_address() -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -88,7 +40,7 @@ async fn unused_loopback_address() -> std::net::SocketAddr {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn profile(release_id: Uuid) -> MaterializedProfile {
@@ -287,7 +239,7 @@ async fn prepare_database() -> (String, Uuid, OwnedMutexGuard<()>) {
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -356,7 +308,7 @@ async fn pending_execution_signals_returns_new_signals_and_active_ids_are_restor
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -371,7 +323,7 @@ async fn pending_execution_signals_returns_new_signals_and_active_ids_are_restor
     seed_signal(&pool, &closed).await;
     sqlx::query(
         "INSERT INTO tracker_states (signal_id, symbol, state, tracking_health) \
-         VALUES ($1, 'XAUUSDT', $2, 'LIVE')",
+         VALUES ($1, 'XAUUSD', $2, 'LIVE')",
     )
     .bind(active.signal_id)
     .bind(json!({
@@ -384,7 +336,7 @@ async fn pending_execution_signals_returns_new_signals_and_active_ids_are_restor
     .unwrap();
     sqlx::query(
         "INSERT INTO tracker_states (signal_id, symbol, state, tracking_health) \
-         VALUES ($1, 'XAUUSDT', $2, 'LIVE')",
+         VALUES ($1, 'XAUUSD', $2, 'LIVE')",
     )
     .bind(closed.signal_id)
     .bind(json!({
@@ -433,7 +385,7 @@ async fn pending_execution_directives_scans_only_active_signal_scope() {
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -451,7 +403,7 @@ async fn pending_execution_directives_scans_only_active_signal_scope() {
     seed_directive(&pool, &active_directive).await;
     sqlx::query(
         "INSERT INTO tracker_states (signal_id, symbol, state, tracking_health) \
-         VALUES ($1, 'XAUUSDT', $2, 'LIVE')",
+         VALUES ($1, 'XAUUSD', $2, 'LIVE')",
     )
     .bind(active.signal_id)
     .bind(json!({
@@ -528,28 +480,28 @@ async fn runtime_bootstrap_creates_active_release_for_every_plan_and_work_hook()
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
     .unwrap();
 
-    runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol())
+    runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol(), 0)
         .await
         .unwrap();
     let first_release_id: Uuid = sqlx::query_scalar(
         "SELECT release_id FROM configuration_releases \
-         WHERE symbol = 'XAUUSDT' AND lifecycle = 'ACTIVE'",
+         WHERE symbol = 'XAUUSD' AND lifecycle = 'ACTIVE'",
     )
     .fetch_one(&pool)
     .await
     .unwrap();
-    runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol())
+    runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol(), 0)
         .await
         .unwrap();
     let second_release_id: Uuid = sqlx::query_scalar(
         "SELECT release_id FROM configuration_releases \
-         WHERE symbol = 'XAUUSDT' AND lifecycle = 'ACTIVE'",
+         WHERE symbol = 'XAUUSD' AND lifecycle = 'ACTIVE'",
     )
     .fetch_one(&pool)
     .await
@@ -564,7 +516,7 @@ async fn runtime_bootstrap_creates_active_release_for_every_plan_and_work_hook()
     .unwrap();
     assert_eq!(releases, 1);
     let active_mode: String = sqlx::query_scalar(
-        "SELECT mode FROM configuration_releases WHERE symbol = 'XAUUSDT' AND lifecycle = 'ACTIVE'",
+        "SELECT mode FROM configuration_releases WHERE symbol = 'XAUUSD' AND lifecycle = 'ACTIVE'",
     )
     .fetch_one(&pool)
     .await
@@ -629,6 +581,64 @@ async fn runtime_bootstrap_creates_active_release_for_every_plan_and_work_hook()
 }
 
 #[tokio::test]
+async fn runtime_bootstrap_sets_new_live_start_and_preserves_it_on_restart() {
+    let _guard = test_db_guard().await;
+    let database_url = test_database_url();
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect to TEST_DATABASE_URL");
+    MIGRATOR.run(&pool).await.expect("run migrations");
+    sqlx::query(
+        "TRUNCATE backtest_trades, backtest_runs, monitoring_events, \
+         rejected_plan_candidates, trade_management_directives, signal_events, signals, \
+         analysis_evaluations, plan_runtime_states, analysis_work_items, \
+         analysis_runtime_state, analysis_profiles, configuration_releases, \
+         market_sessions, sync_states, candles, markets RESTART IDENTITY CASCADE",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO markets \
+         (symbol, enabled, status, price_tick, onboard_time, session_market) \
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol(), 123_456)
+        .await
+        .unwrap();
+    let first: i64 = sqlx::query_scalar(
+        "SELECT live_analysis_start_at FROM analysis_runtime_state WHERE symbol = 'XAUUSD'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(first, 123_456);
+
+    runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol(), 999_999)
+        .await
+        .unwrap();
+    let preserved: i64 = sqlx::query_scalar(
+        "SELECT live_analysis_start_at FROM analysis_runtime_state WHERE symbol = 'XAUUSD'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(preserved, 123_456);
+    assert!(
+        runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol(), -1)
+            .await
+            .is_err()
+    );
+    pool.close().await;
+}
+
+#[tokio::test]
 async fn runtime_bootstrap_replaces_incomplete_active_release() {
     let _guard = test_db_guard().await;
     let database_url = test_database_url();
@@ -651,7 +661,7 @@ async fn runtime_bootstrap_replaces_incomplete_active_release() {
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -675,14 +685,14 @@ async fn runtime_bootstrap_replaces_incomplete_active_release() {
         .await
         .unwrap();
 
-    runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol())
+    runtime::ensure_runtime_analysis_bootstrap(&pool, &symbol(), 0)
         .await
         .unwrap();
 
     let active_profiles: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM analysis_profiles p \
          JOIN configuration_releases r ON r.release_id = p.release_id \
-         WHERE r.symbol = 'XAUUSDT' AND r.lifecycle = 'ACTIVE'",
+         WHERE r.symbol = 'XAUUSD' AND r.lifecycle = 'ACTIVE'",
     )
     .fetch_one(&pool)
     .await
@@ -723,7 +733,7 @@ async fn runtime_candle_source_builds_ready_snapshot_from_database_history() {
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -813,7 +823,7 @@ async fn runtime_source_pool(session_end: i64) -> sqlx::PgPool {
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -952,18 +962,22 @@ async fn runtime_candle_source_waits_for_boundary_higher_timeframe_candle() {
 #[tokio::test]
 async fn runtime_resumes_pending_analysis_work_after_recent_sync_and_shuts_down() {
     let (database_url, work_id, _guard) = prepare_database().await;
-    let fixture = spawn_fixture_server().await;
+    let fixture = support::spawn_exness_fixture_server().await;
     let bind = unused_loopback_address().await;
     let config = AppConfig {
         bind,
         public_host: None,
         auth_required: false,
+        turnstile: None,
         database_url: database_url.clone(),
-        binance_rest_base_url: fixture.base_url.clone(),
-        binance_ws_base_url: Url::parse("ws://127.0.0.1:9/market").unwrap(),
+        exness_api_key: "exnsk-test".to_owned(),
+        exness_private_key: ExnessPrivateKey::new(support::TEST_PRIVATE_KEY),
+        exness_account_id: "123456".to_owned(),
+        exness_discovery_base_url: fixture.base_url.clone(),
+        symbol: Symbol::new("XAUUSD").unwrap(),
         static_dir: PathBuf::from("web/dist"),
         initial_history_limit: 1_000,
-        backfill_page_limit: 1_500,
+        backfill_page_limit: 1_000,
         analysis_worker_id: "local-1".to_owned(),
         analysis_lease_seconds: 30,
         analysis_barrier_grace_seconds: 10,

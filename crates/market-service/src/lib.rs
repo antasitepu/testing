@@ -19,7 +19,7 @@ pub use ports::{
     SessionStore, SyncCheckpoint, SyncOperation, SyncStore,
 };
 pub use session_policy::{
-    CandleSessionClass, CommoditySessionGenerator, TradableCandlePolicy, canonicalize_sessions,
+    CandleSessionClass, ExnessSessionGenerator, TradableCandlePolicy, canonicalize_sessions,
 };
 pub use startup::{StartupCoordinator, StartupOutcome};
 pub use supervisor::{StreamSupervisor, reconnect_delay};

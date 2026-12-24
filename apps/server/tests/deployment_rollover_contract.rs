@@ -9,12 +9,12 @@ fn strings(values: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn deployment_rollover_args_default_to_xauusdt_dry_run() {
+fn deployment_rollover_args_default_to_xauusd_dry_run() {
     let args = deployment_rollover::parse_args(Vec::<String>::new()).unwrap();
     assert_eq!(
         args,
         DeploymentRolloverArgs {
-            symbol: market_domain::Symbol::new("XAUUSDT").unwrap(),
+            symbol: market_domain::Symbol::new("XAUUSD").unwrap(),
             apply: false,
         }
     );

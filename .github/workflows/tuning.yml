@@ -1,0 +1,408 @@
+name: tuning
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_tag:
+        description: Release tag of the Exness XAUUSD dataset in the private data repository
+        required: true
+      suite:
+        description: Tuning suite to run
+        type: choice
+        options:
+          - staged
+          - grid
+          - walk-forward
+        default: staged
+      plans:
+        description: Space-separated plans for staged/grid (rsi smc trend ict qm mean)
+        default: rsi smc trend ict qm mean
+      timeframes:
+        description: Space-separated timeframes (staged supports 1m 5m 15m)
+        default: 1m 5m 15m
+      max_bars:
+        description: Evaluated bars per timeframe (GOLD_TUNING_MAX_BARS)
+        default: "50000"
+
+permissions:
+  contents: read
+
+env:
+  # Last fully closed UTC day in the Exness XAUUSD dataset (2026-12-23 23:59:59.999 UTC).
+  VAULT_END_MS: "1798070399999"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      plans: ${{ steps.validate.outputs.plans }}
+      timeframes: ${{ steps.validate.outputs.timeframes }}
+    steps:
+      - id: validate
+        env:
+          SUITE: ${{ inputs.suite }}
+          PLANS: ${{ inputs.plans }}
+          TIMEFRAMES: ${{ inputs.timeframes }}
+          MAX_BARS: ${{ inputs.max_bars }}
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+        run: |
+          [[ "$RESULTS_AGE_RECIPIENT" == age1* ]] || { echo "RESULTS_AGE_RECIPIENT is not set"; exit 1; }
+          [[ "$MAX_BARS" =~ ^[0-9]+$ ]] || { echo "max_bars must be an integer"; exit 1; }
+          case "$SUITE" in
+            staged | grid | walk-forward) ;;
+            *) echo "unknown suite: $SUITE"; exit 1 ;;
+          esac
+          IFS=' ' read -ra plans <<<"$PLANS"
+          ((${#plans[@]} > 0)) || { echo "plans must not be empty"; exit 1; }
+          for plan in "${plans[@]}"; do
+            case "$plan" in
+              rsi | smc | trend | ict | qm | mean) ;;
+              *) echo "unknown plan: $plan"; exit 1 ;;
+            esac
+          done
+          IFS=' ' read -ra timeframes <<<"$TIMEFRAMES"
+          ((${#timeframes[@]} > 0)) || { echo "timeframes must not be empty"; exit 1; }
+          for timeframe in "${timeframes[@]}"; do
+            case "$timeframe" in
+              1m | 5m | 15m | 30m | 1h | 4h | 1d) ;;
+              *) echo "unknown timeframe: $timeframe"; exit 1 ;;
+            esac
+            if [[ "$SUITE" == "staged" && ! "$timeframe" =~ ^(1m|5m|15m)$ ]]; then
+              echo "staged tuning is restricted to 1m, 5m and 15m"; exit 1
+            fi
+          done
+          echo "plans=$(printf '%s\n' "${plans[@]}" | jq -Rnc '[inputs]')" >>"$GITHUB_OUTPUT"
+          echo "timeframes=$(printf '%s\n' "${timeframes[@]}" | jq -Rnc '[inputs]')" >>"$GITHUB_OUTPUT"
+
+  staged:
+    needs: plan
+    if: inputs.suite == 'staged'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        timeframe: ${{ fromJSON(needs.plan.outputs.timeframes) }}
+        plan: ${{ fromJSON(needs.plan.outputs.plans) }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gold
+          POSTGRES_PASSWORD: gold
+          POSTGRES_DB: gold
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gold"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://gold:gold@localhost:5432/gold
+      CARGO_TERM_COLOR: never
+      GOLD_TUNING_SYMBOL: XAUUSD
+      GOLD_TUNING_PLANS: ${{ matrix.plan }}
+      GOLD_TUNING_TIMEFRAMES: ${{ matrix.timeframe }}
+      GOLD_TUNING_MAX_BARS: ${{ inputs.max_bars }}
+      GOLD_STAGED_TUNING_DIR: test-results/low-timeframe-staged-tuning
+      TIMEFRAME: ${{ matrix.timeframe }}
+      PLAN: ${{ matrix.plan }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Download dataset
+        env:
+          GH_TOKEN: ${{ secrets.DATASET_TOKEN }}
+          DATASET_REPO: ${{ vars.DATASET_REPO }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo "secret DATASET_TOKEN is missing or empty"; exit 1; }
+          [[ -n "$DATASET_REPO" ]] || { echo "variable DATASET_REPO is not set"; exit 1; }
+          gh release download "$DATASET_TAG" --repo "$DATASET_REPO" --pattern dataset.tar.gz --dir dataset
+          tar -xzf dataset/dataset.tar.gz -C dataset
+          (cd dataset && sha256sum -c SHA256SUMS)
+          cat dataset/MANIFEST
+
+      - name: Create schema
+        run: >-
+          cargo run --release --locked -p gold-monitoring-server --example migrate_from_source --
+          --database-url "$DATABASE_URL" --source migrations
+
+      - name: Load dataset
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq postgresql-client lsof; }
+          command -v lsof >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq lsof; }
+          for table in markets candles market_sessions; do
+            columns="$(head -n 1 "dataset/$table.csv")"
+            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+              -c "\copy $table ($columns) FROM 'dataset/$table.csv' CSV HEADER"
+          done
+
+      - name: Vault guard
+        run: |
+          max_close="$(psql "$DATABASE_URL" -X -At -c 'SELECT COALESCE(MAX(close_time), 0) FROM candles')"
+          echo "latest candle close: $max_close, vault boundary: $VAULT_END_MS"
+          (( max_close <= VAULT_END_MS )) || { echo "dataset reaches into the vault"; exit 1; }
+          loaded_symbols="$(psql "$DATABASE_URL" -X -At -c "SELECT string_agg(DISTINCT symbol, ',' ORDER BY symbol) FROM candles")"
+          [[ "$loaded_symbols" == "XAUUSD" ]] || { echo "dataset symbols '$loaded_symbols' are not XAUUSD"; exit 1; }
+
+      - name: Staged tuning
+        run: bash scripts/run-low-timeframe-staged-tuning.sh
+
+      - name: Encrypt results
+        if: always()
+        env:
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+          MAX_BARS: ${{ inputs.max_bars }}
+        run: |
+          name="staged-$TIMEFRAME-$PLAN"
+          [[ -d "$GOLD_STAGED_TUNING_DIR" ]] || exit 0
+          command -v age >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq age; }
+          jq -n --arg suite staged --arg timeframe "$TIMEFRAME" --arg plan "$PLAN" \
+            --arg dataset "$DATASET_TAG" --arg maxBars "$MAX_BARS" --arg symbol XAUUSD \
+            --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            '{suite: $suite, timeframe: $timeframe, plan: $plan, datasetTag: $dataset, maxBars: $maxBars, symbol: $symbol, publicCommit: $commit, runId: $run}' \
+            >"run-info-$name.json"
+          tar -cf "results-$name.tar" "$GOLD_STAGED_TUNING_DIR" "run-info-$name.json"
+          age -r "$RESULTS_AGE_RECIPIENT" -o "results-$name.tar.age" "results-$name.tar"
+          rm -rf "$GOLD_STAGED_TUNING_DIR" "results-$name.tar" "run-info-$name.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-staged-${{ matrix.timeframe }}-${{ matrix.plan }}
+          path: results-*.tar.age
+          if-no-files-found: ignore
+          retention-days: 3
+
+  grid:
+    needs: plan
+    if: inputs.suite == 'grid'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        timeframe: ${{ fromJSON(needs.plan.outputs.timeframes) }}
+        plan: ${{ fromJSON(needs.plan.outputs.plans) }}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gold
+          POSTGRES_PASSWORD: gold
+          POSTGRES_DB: gold
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gold"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://gold:gold@localhost:5432/gold
+      CARGO_TERM_COLOR: never
+      GOLD_TUNING_SYMBOL: XAUUSD
+      GOLD_TUNING_PLANS: ${{ matrix.plan }}
+      GOLD_TUNING_TIMEFRAMES: ${{ matrix.timeframe }}
+      GOLD_TUNING_MAX_BARS: ${{ inputs.max_bars }}
+      TIMEFRAME: ${{ matrix.timeframe }}
+      PLAN: ${{ matrix.plan }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Download dataset
+        env:
+          GH_TOKEN: ${{ secrets.DATASET_TOKEN }}
+          DATASET_REPO: ${{ vars.DATASET_REPO }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo "secret DATASET_TOKEN is missing or empty"; exit 1; }
+          [[ -n "$DATASET_REPO" ]] || { echo "variable DATASET_REPO is not set"; exit 1; }
+          gh release download "$DATASET_TAG" --repo "$DATASET_REPO" --pattern dataset.tar.gz --dir dataset
+          tar -xzf dataset/dataset.tar.gz -C dataset
+          (cd dataset && sha256sum -c SHA256SUMS)
+          cat dataset/MANIFEST
+
+      - name: Create schema
+        run: >-
+          cargo run --release --locked -p gold-monitoring-server --example migrate_from_source --
+          --database-url "$DATABASE_URL" --source migrations
+
+      - name: Load dataset
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq postgresql-client lsof; }
+          command -v lsof >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq lsof; }
+          for table in markets candles market_sessions; do
+            columns="$(head -n 1 "dataset/$table.csv")"
+            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+              -c "\copy $table ($columns) FROM 'dataset/$table.csv' CSV HEADER"
+          done
+
+      - name: Vault guard
+        run: |
+          max_close="$(psql "$DATABASE_URL" -X -At -c 'SELECT COALESCE(MAX(close_time), 0) FROM candles')"
+          echo "latest candle close: $max_close, vault boundary: $VAULT_END_MS"
+          (( max_close <= VAULT_END_MS )) || { echo "dataset reaches into the vault"; exit 1; }
+          loaded_symbols="$(psql "$DATABASE_URL" -X -At -c "SELECT string_agg(DISTINCT symbol, ',' ORDER BY symbol) FROM candles")"
+          [[ "$loaded_symbols" == "XAUUSD" ]] || { echo "dataset symbols '$loaded_symbols' are not XAUUSD"; exit 1; }
+
+      - name: Grid tuning
+        run: bash scripts/run-session-clean-tuning.sh
+
+      - name: Grid validation
+        run: bash scripts/run-session-clean-validation.sh
+
+      - name: Encrypt results
+        if: always()
+        env:
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+          MAX_BARS: ${{ inputs.max_bars }}
+        run: |
+          name="grid-$TIMEFRAME-$PLAN"
+          [[ -d test-results/session-clean-tuning || -d test-results/session-clean-validation ]] || exit 0
+          command -v age >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq age; }
+          jq -n --arg suite grid --arg timeframe "$TIMEFRAME" --arg plan "$PLAN" \
+            --arg dataset "$DATASET_TAG" --arg maxBars "$MAX_BARS" --arg symbol XAUUSD \
+            --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            '{suite: $suite, timeframe: $timeframe, plan: $plan, datasetTag: $dataset, maxBars: $maxBars, symbol: $symbol, publicCommit: $commit, runId: $run}' \
+            >"run-info-$name.json"
+          tar -cf "results-$name.tar" test-results/session-clean-tuning test-results/session-clean-validation "run-info-$name.json"
+          age -r "$RESULTS_AGE_RECIPIENT" -o "results-$name.tar.age" "results-$name.tar"
+          rm -rf test-results/session-clean-tuning test-results/session-clean-validation "results-$name.tar" "run-info-$name.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-grid-${{ matrix.timeframe }}-${{ matrix.plan }}
+          path: results-*.tar.age
+          if-no-files-found: ignore
+          retention-days: 3
+
+  walk-forward:
+    needs: plan
+    if: inputs.suite == 'walk-forward'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gold
+          POSTGRES_PASSWORD: gold
+          POSTGRES_DB: gold
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gold"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://gold:gold@localhost:5432/gold
+      CARGO_TERM_COLOR: never
+      GOLD_TUNING_SYMBOL: XAUUSD
+      GOLD_TUNING_MAX_BARS: ${{ inputs.max_bars }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: |
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Download dataset
+        env:
+          GH_TOKEN: ${{ secrets.DATASET_TOKEN }}
+          DATASET_REPO: ${{ vars.DATASET_REPO }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo "secret DATASET_TOKEN is missing or empty"; exit 1; }
+          [[ -n "$DATASET_REPO" ]] || { echo "variable DATASET_REPO is not set"; exit 1; }
+          gh release download "$DATASET_TAG" --repo "$DATASET_REPO" --pattern dataset.tar.gz --dir dataset
+          tar -xzf dataset/dataset.tar.gz -C dataset
+          (cd dataset && sha256sum -c SHA256SUMS)
+          cat dataset/MANIFEST
+
+      - name: Create schema
+        run: >-
+          cargo run --release --locked -p gold-monitoring-server --example migrate_from_source --
+          --database-url "$DATABASE_URL" --source migrations
+
+      - name: Load dataset
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq postgresql-client lsof; }
+          command -v lsof >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq lsof; }
+          for table in markets candles market_sessions; do
+            columns="$(head -n 1 "dataset/$table.csv")"
+            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+              -c "\copy $table ($columns) FROM 'dataset/$table.csv' CSV HEADER"
+          done
+
+      - name: Vault guard
+        run: |
+          max_close="$(psql "$DATABASE_URL" -X -At -c 'SELECT COALESCE(MAX(close_time), 0) FROM candles')"
+          echo "latest candle close: $max_close, vault boundary: $VAULT_END_MS"
+          (( max_close <= VAULT_END_MS )) || { echo "dataset reaches into the vault"; exit 1; }
+          loaded_symbols="$(psql "$DATABASE_URL" -X -At -c "SELECT string_agg(DISTINCT symbol, ',' ORDER BY symbol) FROM candles")"
+          [[ "$loaded_symbols" == "XAUUSD" ]] || { echo "dataset symbols '$loaded_symbols' are not XAUUSD"; exit 1; }
+
+      - name: Walk-forward tuning
+        run: bash scripts/run-low-timeframe-walk-forward.sh
+
+      - name: Encrypt results
+        if: always()
+        env:
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+          MAX_BARS: ${{ inputs.max_bars }}
+        run: |
+          [[ -d test-results/low-timeframe-walk-forward || -d test-results/low-timeframe-staged-tuning ]] || exit 0
+          command -v age >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq age; }
+          mkdir -p test-results/walk-forward-upload
+          for path in test-results/low-timeframe-walk-forward test-results/low-timeframe-staged-tuning; do
+            [[ -d "$path" ]] && cp -R "$path" test-results/walk-forward-upload/
+          done
+          jq -n --arg suite walk-forward --arg dataset "$DATASET_TAG" --arg maxBars "$MAX_BARS" \
+            --arg symbol XAUUSD --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            '{suite: $suite, datasetTag: $dataset, maxBars: $maxBars, symbol: $symbol, publicCommit: $commit, runId: $run}' \
+            >test-results/walk-forward-upload/run-info.json
+          tar -cf results-walk-forward.tar -C test-results walk-forward-upload
+          age -r "$RESULTS_AGE_RECIPIENT" -o results-walk-forward.tar.age results-walk-forward.tar
+          rm -rf test-results/walk-forward-upload results-walk-forward.tar
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-walk-forward
+          path: results-*.tar.age
+          if-no-files-found: ignore
+          retention-days: 3

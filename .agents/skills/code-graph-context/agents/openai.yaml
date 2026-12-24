@@ -1,0 +1,4 @@
+interface:
+  display_name: "Code Graph Context"
+  short_description: "Automatically focus eligible repository tasks"
+  default_prompt: "Use $code-graph-context for eligible repository work, verify authoritative source, and record privacy-safe local usage evidence."

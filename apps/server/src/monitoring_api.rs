@@ -185,7 +185,7 @@ fn monitoring_event_stream(
                                 .event("health")
                                 .data(
                                     serde_json::json!({
-                                        "symbol": "XAUUSDT",
+                                        "symbol": "XAUUSD",
                                         "health": "STALE",
                                         "reason": error.to_string()
                                     })

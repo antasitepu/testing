@@ -1,6 +1,6 @@
 use market_domain::{Candle, MarketSession, SessionStatus};
 use market_service::{
-    CandleSessionClass, CommoditySessionGenerator, ServiceError, SessionRecord, SessionSource,
+    CandleSessionClass, ExnessSessionGenerator, ServiceError, SessionRecord, SessionSource,
     TradableCandlePolicy, canonicalize_sessions,
 };
 use market_storage::SessionRepository;
@@ -69,7 +69,7 @@ impl HistoricalSessionCoordinator {
         persist: bool,
     ) -> Result<SessionCoverageReport, ServiceError> {
         let mut records =
-            CommoditySessionGenerator.generate(start_time, end_time, source_event_time)?;
+            ExnessSessionGenerator.generate(start_time, end_time, source_event_time)?;
         let existing = self
             .repository
             .canonical_between(session_market, start_time, end_time)
@@ -81,7 +81,7 @@ impl HistoricalSessionCoordinator {
         records.extend(
             existing
                 .into_iter()
-                .filter(|record| record.source == SessionSource::BinanceApi),
+                .filter(|record| record.source == SessionSource::ExnessApi),
         );
         records.extend(self.overrides.records.iter().cloned());
         let canonical = canonicalize_sessions(start_time, end_time, &records)?;
@@ -305,7 +305,10 @@ mod database_audit_tests {
     async fn print_session_history_audit_from_database() {
         dotenvy::dotenv().ok();
         let pool = production_pool().await;
-        let symbol = Symbol::new("XAUUSDT").unwrap();
+        let symbol = Symbol::new(
+            std::env::var("GOLD_TUNING_SYMBOL").unwrap_or_else(|_| "XAUUSD".to_owned()),
+        )
+        .expect("valid GOLD_TUNING_SYMBOL");
         let start: i64 = sqlx::query_scalar("SELECT MIN(open_time) FROM candles WHERE symbol = $1")
             .bind(symbol.as_str())
             .fetch_one(&pool)
@@ -364,7 +367,10 @@ mod database_audit_tests {
     async fn print_session_clean_dataset_audit_from_database() {
         dotenvy::dotenv().ok();
         let pool = production_pool().await;
-        let symbol = Symbol::new("XAUUSDT").unwrap();
+        let symbol = Symbol::new(
+            std::env::var("GOLD_TUNING_SYMBOL").unwrap_or_else(|_| "XAUUSD".to_owned()),
+        )
+        .expect("valid GOLD_TUNING_SYMBOL");
         let config = SessionHistoryConfig {
             overrides_path: workspace_override_path(),
             policy_version: "commodity-session-policy-v1".to_owned(),

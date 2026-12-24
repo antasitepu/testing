@@ -14,8 +14,9 @@ analysis-storage = { path = "../../crates/analysis-storage" }
 argon2.workspace = true
 async-trait.workspace = true
 axum.workspace = true
-binance-adapter = { path = "../../crates/binance-adapter" }
+chrono.workspace = true
 dotenvy.workspace = true
+exness-adapter = { path = "../../crates/exness-adapter" }
 execution-service = { path = "../../crates/execution-service" }
 execution-storage = { path = "../../crates/execution-storage" }
 futures-util.workspace = true

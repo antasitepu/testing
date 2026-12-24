@@ -1,62 +1,17 @@
-use axum::{
-    Json, Router,
-    extract::OriginalUri,
-    http::StatusCode,
-    response::{IntoResponse, Response},
-    routing::get,
+mod support;
+
+use axum::http::StatusCode;
+use gold_monitoring_server::{
+    config::{AppConfig, ExnessPrivateKey},
+    runtime,
+    session_history::SessionHistoryConfig,
 };
-use gold_monitoring_server::{config::AppConfig, runtime, session_history::SessionHistoryConfig};
+use market_domain::Symbol;
 use market_storage::MIGRATOR;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sqlx::postgres::PgPoolOptions;
 use std::{path::PathBuf, time::Duration};
-use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle, time::timeout};
-use url::Url;
-
-struct FixtureServer {
-    base_url: Url,
-    task: JoinHandle<()>,
-}
-
-impl Drop for FixtureServer {
-    fn drop(&mut self) {
-        self.task.abort();
-    }
-}
-
-async fn fixture_handler(OriginalUri(uri): OriginalUri) -> Response {
-    let body: Value = match uri.path() {
-        "/fapi/v1/time" => json!({"serverTime": 1782151404000_i64}),
-        "/fapi/v1/exchangeInfo" => serde_json::from_str(include_str!(
-            "../../../crates/binance-adapter/tests/fixtures/exchange_info.json"
-        ))
-        .unwrap(),
-        "/fapi/v1/klines" => serde_json::from_str(include_str!(
-            "../../../crates/binance-adapter/tests/fixtures/klines.json"
-        ))
-        .unwrap(),
-        "/fapi/v1/tradingSchedule" => serde_json::from_str(include_str!(
-            "../../../crates/binance-adapter/tests/fixtures/trading_schedule.json"
-        ))
-        .unwrap(),
-        _ => return (StatusCode::NOT_FOUND, "fixture not found").into_response(),
-    };
-    Json(body).into_response()
-}
-
-async fn spawn_fixture_server() -> FixtureServer {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    let task = tokio::spawn(async move {
-        axum::serve(listener, Router::new().fallback(get(fixture_handler)))
-            .await
-            .unwrap();
-    });
-    FixtureServer {
-        base_url: Url::parse(&format!("http://{address}/")).unwrap(),
-        task,
-    }
-}
+use tokio::{net::TcpListener, sync::oneshot, time::timeout};
 
 async fn isolated_database_url() -> String {
     dotenvy::dotenv().ok();
@@ -88,20 +43,24 @@ async fn unused_loopback_address() -> std::net::SocketAddr {
 }
 
 #[tokio::test]
-async fn starts_api_from_mock_binance_and_shuts_down() {
+async fn starts_api_from_mock_exness_and_shuts_down() {
     let database_url = isolated_database_url().await;
-    let fixture = spawn_fixture_server().await;
+    let fixture = support::spawn_exness_fixture_server().await;
     let bind = unused_loopback_address().await;
     let config = AppConfig {
         bind,
         public_host: None,
         auth_required: false,
+        turnstile: None,
         database_url: database_url.clone(),
-        binance_rest_base_url: fixture.base_url.clone(),
-        binance_ws_base_url: Url::parse("ws://127.0.0.1:9/market").unwrap(),
+        exness_api_key: "exnsk-test".to_owned(),
+        exness_private_key: ExnessPrivateKey::new(support::TEST_PRIVATE_KEY),
+        exness_account_id: "123456".to_owned(),
+        exness_discovery_base_url: fixture.base_url.clone(),
+        symbol: Symbol::new("XAUUSD").unwrap(),
         static_dir: PathBuf::from("web/dist"),
         initial_history_limit: 1_000,
-        backfill_page_limit: 1_500,
+        backfill_page_limit: 1_000,
         analysis_worker_id: "local-1".to_owned(),
         analysis_lease_seconds: 30,
         analysis_barrier_grace_seconds: 10,
@@ -120,7 +79,7 @@ async fn starts_api_from_mock_binance_and_shuts_down() {
 
     let client = reqwest::Client::new();
     let endpoint = format!("http://{bind}/api/v1/markets");
-    let markets = timeout(Duration::from_secs(10), async {
+    let markets = timeout(Duration::from_secs(15), async {
         loop {
             if runtime_task.is_finished() {
                 let result = (&mut runtime_task).await.expect("runtime task panicked");
@@ -136,7 +95,7 @@ async fn starts_api_from_mock_binance_and_shuts_down() {
     })
     .await
     .expect("server did not become ready");
-    assert_eq!(markets[0]["symbol"], "XAUUSDT");
+    assert_eq!(markets[0]["symbol"], "XAUUSD");
     assert_eq!(
         markets[0]["intervals"],
         serde_json::json!(["1m", "5m", "15m", "30m", "1h", "4h", "1d"])
@@ -167,12 +126,11 @@ async fn starts_api_from_mock_binance_and_shuts_down() {
         .connect(&database_url)
         .await
         .unwrap();
-    let derived: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM market_sessions WHERE source_kind = 'DERIVED_WEEKLY'",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert!(derived > 0);
+    let exness: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM market_sessions WHERE source_kind = 'EXNESS_API'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(exness > 0);
     pool.close().await;
 }

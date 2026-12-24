@@ -1,0 +1,158 @@
+[
+  {
+    "id": "readiness-active-release",
+    "query": "readiness active release analysis backlog",
+    "primaryPath": "apps/server/src/runtime/mod.rs",
+    "seedSelectors": [],
+    "paths": [
+      "apps/server/src/runtime/mod.rs"
+    ],
+    "mandatoryPaths": [
+      "apps/server/src/runtime/mod.rs",
+      "crates/market-storage/src/candle_repository.rs"
+    ],
+    "forbiddenPaths": [
+      ".env",
+      "../"
+    ],
+    "manualBaselinePaths": [
+      "apps/server/src/runtime/mod.rs",
+      "crates/market-storage/src/candle_repository.rs",
+      "apps/server/tests/analysis_startup.rs"
+    ],
+    "tokenBudget": 8000
+  },
+  {
+    "id": "binance-gap-reconciliation",
+    "query": "Binance gap reconciliation server time",
+    "primaryPath": "crates/market-service/src/gap.rs",
+    "seedSelectors": [],
+    "paths": [
+      "crates/market-service/src/gap.rs"
+    ],
+    "mandatoryPaths": [
+      "crates/market-service/src/gap.rs",
+      "crates/market-service/src/supervisor.rs"
+    ],
+    "forbiddenPaths": [
+      ".env",
+      "../"
+    ],
+    "manualBaselinePaths": [
+      "crates/market-service/src/gap.rs",
+      "crates/market-service/src/supervisor.rs",
+      "crates/market-service/tests/gap_repair.rs"
+    ],
+    "tokenBudget": 8000
+  },
+  {
+    "id": "live-virtual-trade-lineage",
+    "query": "live VirtualTrade persistence virtual_trades",
+    "primaryPath": "apps/server/src/virtual_trade_api.rs",
+    "seedSelectors": [],
+    "paths": [],
+    "mandatoryPaths": [
+      "crates/execution-domain/src/trade.rs",
+      "crates/execution-storage/src/tracker_repository.rs"
+    ],
+    "forbiddenPaths": [
+      ".env",
+      "../"
+    ],
+    "manualBaselinePaths": [
+      "crates/execution-domain/src/trade.rs",
+      "crates/execution-service/src/tracker.rs",
+      "crates/execution-storage/src/tracker_repository.rs",
+      "crates/execution-storage/tests/postgres_contract.rs"
+    ],
+    "tokenBudget": 8000
+  },
+  {
+    "id": "backtest-evaluator-lineage",
+    "query": "backtest PlanEvaluator BacktestTrade replay",
+    "primaryPath": "crates/backtest-engine/src/replay.rs",
+    "seedSelectors": [],
+    "paths": [],
+    "mandatoryPaths": [
+      "crates/backtest-engine/src/replay.rs",
+      "crates/backtest-engine/src/metrics.rs"
+    ],
+    "forbiddenPaths": [
+      ".env",
+      "../"
+    ],
+    "manualBaselinePaths": [
+      "crates/backtest-engine/src/replay.rs",
+      "crates/backtest-engine/src/metrics.rs",
+      "crates/backtest-engine/tests/replay.rs"
+    ],
+    "tokenBudget": 8000
+  },
+  {
+    "id": "rsi-strategy-impact",
+    "query": "RSI plan evaluator facts and tests",
+    "primaryPath": "crates/analysis-plans/src/rsi.rs",
+    "seedSelectors": [],
+    "paths": [],
+    "mandatoryPaths": [
+      "crates/analysis-plans/src/rsi.rs",
+      "crates/analysis-plans/tests/rsi.rs"
+    ],
+    "forbiddenPaths": [
+      ".env",
+      "../"
+    ],
+    "manualBaselinePaths": [
+      "crates/analysis-plans/src/rsi.rs",
+      "crates/analysis-plans/src/common.rs",
+      "crates/analysis-plans/tests/rsi.rs"
+    ],
+    "tokenBudget": 8000
+  },
+  {
+    "id": "analysis-worker-reconciliation",
+    "query": "analysis worker request reconciliation barrier",
+    "primaryPath": "crates/analysis-service/src/worker.rs",
+    "seedSelectors": [],
+    "paths": [
+      "crates/analysis-service/src/worker.rs"
+    ],
+    "mandatoryPaths": [
+      "crates/analysis-service/src/worker.rs",
+      "crates/analysis-service/tests/worker.rs"
+    ],
+    "forbiddenPaths": [
+      ".env",
+      "../"
+    ],
+    "manualBaselinePaths": [
+      "crates/analysis-service/src/worker.rs",
+      "crates/analysis-service/src/ports.rs",
+      "crates/analysis-service/tests/worker.rs"
+    ],
+    "tokenBudget": 8000
+  },
+  {
+    "id": "runtime-api-dashboard",
+    "query": "runtime API dashboard readiness monitoring",
+    "primaryPath": "web/src/scalping-dashboard.js",
+    "seedSelectors": [],
+    "paths": [
+      "web/src/scalping-dashboard.js"
+    ],
+    "mandatoryPaths": [
+      "apps/server/src/runtime_api.rs",
+      "web/src/scalping-dashboard.js"
+    ],
+    "forbiddenPaths": [
+      ".env",
+      "../"
+    ],
+    "manualBaselinePaths": [
+      "apps/server/src/runtime_api.rs",
+      "apps/server/tests/api_contract.rs",
+      "web/src/scalping-dashboard.js"
+    ],
+    "tokenBudget": 8000
+  }
+]

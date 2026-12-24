@@ -436,7 +436,7 @@ async fn print_runtime_baseline_from_database() {
         .unwrap_or(RUNTIME_RAW_WINDOW);
     assert!(raw_window >= 50);
     let symbol =
-        Symbol::new(std::env::var("GOLD_BASELINE_SYMBOL").unwrap_or_else(|_| "XAUUSDT".to_owned()))
+        Symbol::new(std::env::var("GOLD_BASELINE_SYMBOL").unwrap_or_else(|_| "XAUUSD".to_owned()))
             .expect("valid baseline symbol");
     // Entry-edge benchmark (edge-v1), printed as EDGE_CASE lines after each case.
     let edge_windows = (std::env::var("GOLD_EDGE_BENCHMARK").as_deref() == Ok("1")).then(|| {

@@ -8,7 +8,7 @@ use market_domain::{
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SessionSource {
-    BinanceApi,
+    ExnessApi,
     DerivedWeekly,
     ManualOverride,
 }
@@ -17,7 +17,7 @@ impl SessionSource {
     pub const fn precedence(self) -> u16 {
         match self {
             Self::DerivedWeekly => 100,
-            Self::BinanceApi => 200,
+            Self::ExnessApi => 200,
             Self::ManualOverride => 300,
         }
     }
@@ -172,6 +172,10 @@ pub trait SyncStore: Send + Sync {
 
 #[async_trait]
 pub trait MarketSource: Send + Sync {
+    fn supports_exact_trade_replay(&self) -> bool {
+        true
+    }
+
     async fn server_time(&self) -> Result<i64, ServiceError>;
     async fn market(&self, symbol: &Symbol) -> Result<Market, ServiceError>;
     async fn klines(

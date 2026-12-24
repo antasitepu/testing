@@ -179,7 +179,7 @@ async fn market_session_rows_have_source_provenance() {
     .await
     .unwrap();
 
-    assert_eq!(row.0, "BINANCE_API");
+    assert_eq!(row.0, "EXNESS_API");
     assert_eq!(row.1, None);
     pool.close().await;
 }

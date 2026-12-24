@@ -23,11 +23,13 @@ use uuid::Uuid;
 
 const SESSION_COOKIE: &str = "gm_session";
 const LOGIN_PATH: &str = "/api/v1/auth/login";
+const LOGIN_OPTIONS_PATH: &str = "/api/v1/auth/login-options";
 const SESSION_PATH: &str = "/api/v1/auth/session";
 
 pub fn router() -> Router<AppState> {
     Router::new()
         .route(LOGIN_PATH, post(login))
+        .route(LOGIN_OPTIONS_PATH, get(login_options))
         .route(SESSION_PATH, get(session))
         .route("/api/v1/auth/logout", post(logout))
         .route("/api/v1/auth/password", post(change_password))
@@ -48,7 +50,10 @@ pub fn router() -> Router<AppState> {
 
 /// Static files and the liveness probes stay open; the page itself asks for a login.
 fn needs_session(path: &str) -> bool {
-    (path.starts_with("/api/") && path != LOGIN_PATH && path != SESSION_PATH)
+    (path.starts_with("/api/")
+        && path != LOGIN_PATH
+        && path != SESSION_PATH
+        && path != LOGIN_OPTIONS_PATH)
         || path == "/health/diagnostics"
 }
 
@@ -190,8 +195,70 @@ impl SessionStateDto {
     }
 }
 
+async fn login_options(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "siteKey": state.turnstile.as_ref().map(|(keys, _)| &keys.site_key)
+    }))
+}
+
 #[derive(Deserialize)]
+struct ChallengeResult {
+    success: bool,
+    hostname: Option<String>,
+    action: Option<String>,
+}
+
+impl ChallengeResult {
+    fn valid_for(&self, hostname: Option<&str>) -> bool {
+        self.success
+            && self.action.as_deref() == Some("login")
+            && hostname.is_none_or(|expected| self.hostname.as_deref() == Some(expected))
+    }
+}
+
+async fn verify_challenge(state: &AppState, token: Option<&str>) -> Result<(), ApiError> {
+    let Some((keys, client)) = &state.turnstile else {
+        return Ok(());
+    };
+    let rejected = || {
+        ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "CHALLENGE_FAILED",
+            "Please verify and try again.",
+        )
+    };
+    let unavailable = || {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "CHALLENGE_UNAVAILABLE",
+            "Verification unavailable. Please try again.",
+        )
+    };
+    let token = token
+        .filter(|t| !t.trim().is_empty() && t.len() <= 2048)
+        .ok_or_else(rejected)?;
+    let reply = client
+        .post("https://challenges.cloudflare.com/turnstile/v0/siteverify")
+        .timeout(std::time::Duration::from_secs(5))
+        .json(&serde_json::json!({"secret": &keys.secret, "response": token}))
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|_| unavailable())?
+        .json::<ChallengeResult>()
+        .await
+        .map_err(|_| unavailable())?;
+    if reply.valid_for(keys.hostname.as_deref()) {
+        Ok(())
+    } else {
+        Err(rejected())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct LoginRequest {
+    turnstile_token: Option<String>,
     username: String,
     password: String,
 }
@@ -202,6 +269,7 @@ async fn login(
     Json(request): Json<LoginRequest>,
 ) -> Result<Response, ApiError> {
     let auth = service(&state)?;
+    verify_challenge(&state, request.turnstile_token.as_deref()).await?;
     let header_text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
     let (token, user) = auth
         .login(
@@ -387,10 +455,27 @@ mod tests {
             "/assets/app.js",
             "/health/ready",
             "/api/v1/auth/login",
+            "/api/v1/auth/login-options",
             "/api/v1/auth/session",
         ] {
             assert!(!needs_session(path), "{path}");
         }
+    }
+
+    #[test]
+    fn turnstile_requires_success_login_action_and_expected_host() {
+        let mut reply = super::ChallengeResult {
+            success: true,
+            hostname: Some("trade.example.com".into()),
+            action: Some("login".into()),
+        };
+        assert!(reply.valid_for(Some("trade.example.com")));
+        assert!(!reply.valid_for(Some("other.example.com")));
+        reply.success = false;
+        assert!(!reply.valid_for(None));
+        reply.success = true;
+        reply.action = None;
+        assert!(!reply.valid_for(Some("trade.example.com")));
     }
 
     #[test]

@@ -1,4 +1,21 @@
 {
-  "version": "commodity-overrides-v1",
-  "overrides": []
+  "version": "commodity-overrides-v2",
+  "overrides": [
+    {
+      "sessionMarket": "COMMODITY",
+      "status": "NO_TRADING",
+      "startTime": 1795721400000,
+      "endTime": 1795734030000,
+      "reference": "exness-2026-11-26-early-close",
+      "reason": "Observed Exness XAUUSD early close around 19:30 UTC before reopening at 23:00:30 UTC"
+    },
+    {
+      "sessionMarket": "COMMODITY",
+      "status": "NO_TRADING",
+      "startTime": 1795808700000,
+      "endTime": 1795816680000,
+      "reference": "exness-2026-11-27-early-close",
+      "reason": "Observed Exness XAUUSD early close around 19:45 UTC before the weekend closure"
+    }
+  ]
 }

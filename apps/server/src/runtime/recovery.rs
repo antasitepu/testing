@@ -66,7 +66,9 @@ pub(crate) async fn recover_execution_tracking(
     symbol: &Symbol,
 ) -> Result<(), ExecutionError> {
     supervisor.restore_active(symbol).await?;
-    let source = if let Err(error) =
+    let source = if !rest.supports_exact_trade_replay() {
+        RecoverySource::OhlcReconciled
+    } else if let Err(error) =
         replay_unprocessed_aggregate_trades(supervisor, rest, pool, symbol).await
     {
         tracing::warn!(%error, %symbol, "exact execution replay failed; using OHLC recovery");

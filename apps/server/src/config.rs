@@ -1,25 +1,42 @@
+use market_domain::Symbol;
 use std::{collections::HashMap, net::SocketAddr, path::PathBuf};
 use url::Url;
 
 use crate::session_history::SessionHistoryConfig;
 
 const DEFAULT_BIND: &str = "127.0.0.1:3000";
-const DEFAULT_REST_URL: &str = "https://fapi.binance.com";
-const DEFAULT_WEBSOCKET_URL: &str = "wss://fstream.binance.com/market";
+const DEFAULT_SYMBOL: &str = "XAUUSD";
 const DEFAULT_STATIC_DIR: &str = "web/dist";
 const REQUIRED_INITIAL_HISTORY_LIMIT: u16 = 1_000;
-const DEFAULT_BACKFILL_PAGE_LIMIT: u16 = 1_500;
-const MAX_BACKFILL_PAGE_LIMIT: u16 = 1_500;
+const DEFAULT_BACKFILL_PAGE_LIMIT: u16 = 1_000;
+const MAX_BACKFILL_PAGE_LIMIT: u16 = 1_000;
 const DEFAULT_ANALYSIS_WORKER_ID: &str = "local-1";
 const DEFAULT_ANALYSIS_LEASE_SECONDS: u16 = 30;
 const DEFAULT_ANALYSIS_BARRIER_GRACE_SECONDS: u16 = 10;
 const DEFAULT_BACKTEST_MAX_CONCURRENT_RUNS: u16 = 1;
 const DEFAULT_SESSION_OVERRIDES_PATH: &str = "config/commodity-session-overrides.json";
-/// Shipped in every release by `deploy/release.sh` from the private `research/models`.
-const DEFAULT_RANGE_FORECAST_MODEL_PATH: &str = "models/range-forecast-xauusdt-15m-vol-v1.json";
 /// Shipped in every release by `deploy/release.sh`.
 const DEFAULT_MACRO_EVENTS_PATH: &str = "config/macro-events.json";
 const DEFAULT_SESSION_POLICY_VERSION: &str = "commodity-session-policy-v2";
+
+#[derive(Clone)]
+pub struct ExnessPrivateKey(String);
+
+impl ExnessPrivateKey {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for ExnessPrivateKey {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("<redacted>")
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
@@ -31,6 +48,19 @@ pub enum ConfigError {
     NonLoopback,
 }
 
+#[derive(Clone)]
+pub struct TurnstileConfig {
+    pub site_key: String,
+    pub(crate) secret: String,
+    pub(crate) hostname: Option<String>,
+}
+
+impl std::fmt::Debug for TurnstileConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TurnstileConfig").finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct AppConfig {
     pub bind: SocketAddr,
@@ -38,9 +68,13 @@ pub struct AppConfig {
     pub public_host: Option<String>,
     /// Application login. Always on with a public host; `APP_AUTH=on` enables it locally.
     pub auth_required: bool,
+    pub turnstile: Option<TurnstileConfig>,
     pub database_url: String,
-    pub binance_rest_base_url: Url,
-    pub binance_ws_base_url: Url,
+    pub exness_api_key: String,
+    pub exness_private_key: ExnessPrivateKey,
+    pub exness_account_id: String,
+    pub exness_discovery_base_url: Url,
+    pub symbol: Symbol,
     pub static_dir: PathBuf,
     pub initial_history_limit: u16,
     pub backfill_page_limit: u16,
@@ -69,6 +103,19 @@ impl AppConfig {
             return Err(ConfigError::NonLoopback);
         }
         let public_host = parse_public_host(values)?;
+        let turnstile = match (
+            value_or(values, "TURNSTILE_SITE_KEY", "").trim(),
+            value_or(values, "TURNSTILE_SECRET_KEY", "").trim(),
+        ) {
+            ("", "") => None,
+            ("", _) => return Err(ConfigError::Missing("TURNSTILE_SITE_KEY")),
+            (_, "") => return Err(ConfigError::Missing("TURNSTILE_SECRET_KEY")),
+            (site_key, secret) => Some(TurnstileConfig {
+                site_key: site_key.to_owned(),
+                secret: secret.to_owned(),
+                hostname: public_host.clone(),
+            }),
+        };
         let auth_required = match value_or(values, "APP_AUTH", "").trim() {
             "on" => true,
             "" => public_host.is_some(),
@@ -82,18 +129,21 @@ impl AppConfig {
             _ => return Err(invalid("APP_AUTH", "must be on or off")),
         };
 
-        let binance_rest_base_url = parse_url(
-            values,
-            "BINANCE_REST_BASE_URL",
-            DEFAULT_REST_URL,
-            &["http", "https"],
-        )?;
-        let binance_ws_base_url = parse_url(
-            values,
-            "BINANCE_WS_BASE_URL",
-            DEFAULT_WEBSOCKET_URL,
-            &["ws", "wss"],
-        )?;
+        let exness_api_key = required(values, "EXN_API_KEY")?;
+        let exness_private_key = ExnessPrivateKey(required(values, "EXN_PRIVATE_KEY")?);
+        let exness_account_id = required(values, "EXN_ACCOUNT_ID")?;
+        if !exness_account_id.bytes().all(|byte| byte.is_ascii_digit())
+            || exness_account_id.starts_with('0')
+        {
+            return Err(invalid(
+                "EXN_ACCOUNT_ID",
+                "must be a positive decimal account id",
+            ));
+        }
+        let exness_discovery_base_url =
+            parse_url(values, "EXN_DISCOVERY_BASE_URL", "", &["http", "https"])?;
+        let symbol = Symbol::new(value_or(values, "EXN_SYMBOL", DEFAULT_SYMBOL))
+            .map_err(|error| invalid("EXN_SYMBOL", error.to_string()))?;
         let initial_history_limit = parse_u16(
             values,
             "INITIAL_HISTORY_LIMIT",
@@ -108,7 +158,7 @@ impl AppConfig {
         let backfill_page_limit =
             parse_u16(values, "BACKFILL_PAGE_LIMIT", DEFAULT_BACKFILL_PAGE_LIMIT)?;
         if !(1..=MAX_BACKFILL_PAGE_LIMIT).contains(&backfill_page_limit) {
-            return Err(invalid("BACKFILL_PAGE_LIMIT", "must be between 1 and 1500"));
+            return Err(invalid("BACKFILL_PAGE_LIMIT", "must be between 1 and 1000"));
         }
         let analysis_worker_id =
             value_or(values, "ANALYSIS_WORKER_ID", DEFAULT_ANALYSIS_WORKER_ID).to_owned();
@@ -132,9 +182,13 @@ impl AppConfig {
             bind,
             public_host,
             auth_required,
+            turnstile,
             database_url,
-            binance_rest_base_url,
-            binance_ws_base_url,
+            exness_api_key,
+            exness_private_key,
+            exness_account_id,
+            exness_discovery_base_url,
+            symbol,
             static_dir: PathBuf::from(value_or(values, "STATIC_DIR", DEFAULT_STATIC_DIR)),
             initial_history_limit,
             backfill_page_limit,
@@ -159,8 +213,7 @@ impl AppConfig {
                 .get("RANGE_FORECAST_MODEL_PATH")
                 .map(|value| value.trim())
             {
-                None => Some(PathBuf::from(DEFAULT_RANGE_FORECAST_MODEL_PATH)),
-                Some("" | "off") => None,
+                None | Some("" | "off") => None,
                 Some(path) => Some(PathBuf::from(path)),
             },
             macro_events: PathBuf::from(value_or(

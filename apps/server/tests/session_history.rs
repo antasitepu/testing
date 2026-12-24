@@ -121,7 +121,7 @@ async fn coordinator_merges_official_schedule_and_override_without_unknown_cover
             && record.source_reference.as_deref() == Some("holiday-test")
     }));
     assert!(records.iter().any(|record| {
-        record.source == SessionSource::BinanceApi && record.session.start_time >= official_start
+        record.source == SessionSource::ExnessApi && record.session.start_time >= official_start
     }));
     pool.close().await;
 }

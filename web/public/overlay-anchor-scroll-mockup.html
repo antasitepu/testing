@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Overlay Anchor Scroll Mockup</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #0b0d10;
+        color: #f1f5f9;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      .page {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        background: #0b0d10;
+      }
+
+      .chart {
+        position: absolute;
+        inset: 0 254px 0 0;
+        overflow: hidden;
+        background:
+          linear-gradient(#10151b 1px, transparent 1px) 0 0 / 100% 52px,
+          linear-gradient(90deg, #151b22 1px, transparent 1px) 0 0 / 74px 100%,
+          #0b0d10;
+      }
+
+      .toolbar {
+        position: absolute;
+        z-index: 20;
+        top: 14px;
+        left: 16px;
+        display: flex;
+        gap: 6px;
+        padding: 6px;
+        border: 1px solid rgb(148 163 184 / 18%);
+        border-radius: 7px;
+        background: rgb(11 13 16 / 82%);
+      }
+
+      .toolbar button {
+        min-height: 26px;
+        border: 1px solid rgb(148 163 184 / 18%);
+        border-radius: 5px;
+        background: rgb(15 23 30 / 76%);
+        color: #d5d9df;
+        cursor: pointer;
+        font: 800 10px/1 system-ui, sans-serif;
+      }
+
+      .toolbar button[data-active="true"] {
+        color: #65d6ad;
+      }
+
+      .note {
+        position: absolute;
+        z-index: 20;
+        top: 56px;
+        left: 16px;
+        width: 314px;
+        padding: 8px 10px;
+        border: 1px solid rgb(148 163 184 / 18%);
+        border-radius: 7px;
+        background: rgb(11 13 16 / 82%);
+        color: #d5d9df;
+        font: 700 11px/1.35 system-ui, sans-serif;
+      }
+
+      .note b {
+        color: #fff;
+      }
+
+      .viewport {
+        position: absolute;
+        inset: 0 0 0 0;
+      }
+
+      .candles {
+        position: absolute;
+        inset: 0;
+        transform: translateX(var(--pan-x));
+        transition: transform 220ms ease;
+      }
+
+      .page {
+        --pan-x: 0px;
+        --anchor-x: 430px;
+        --zone-left: 430px;
+        --visible-edge-anchor: none;
+        --visible-start-line: block;
+      }
+
+      .page[data-mode="panned"] {
+        --pan-x: -520px;
+        --anchor-x: -90px;
+        --zone-left: 0px;
+        --visible-edge-anchor: block;
+        --visible-start-line: none;
+      }
+
+      .candle {
+        position: absolute;
+        width: 8px;
+        border-radius: 2px;
+      }
+
+      .candle::before {
+        position: absolute;
+        left: 3px;
+        width: 2px;
+        height: var(--wick-height);
+        top: var(--wick-top);
+        background: inherit;
+        opacity: 0.8;
+        content: "";
+      }
+
+      .up {
+        background: #26a69a;
+      }
+
+      .down {
+        background: #ef5350;
+      }
+
+      .anchor-candle {
+        outline: 2px solid #22d3ee;
+        outline-offset: 4px;
+      }
+
+      .zone {
+        position: absolute;
+        top: var(--zone-top);
+        right: 18px;
+        left: var(--zone-left);
+        height: var(--zone-height);
+        border-top: 1px solid color-mix(in srgb, var(--zone-color) 70%, #f8fafc);
+        border-bottom: 1px solid color-mix(in srgb, var(--zone-color) 70%, #f8fafc);
+        background: linear-gradient(90deg, var(--zone-fill-strong), var(--zone-fill-soft));
+        transition: left 220ms ease;
+      }
+
+      .zone.tp {
+        --zone-color: #f97316;
+        --zone-fill-strong: rgb(249 115 22 / 34%);
+        --zone-fill-soft: rgb(249 115 22 / 14%);
+        --zone-top: 34%;
+        --zone-height: 16px;
+      }
+
+      .zone.entry {
+        --zone-color: #22d3ee;
+        --zone-fill-strong: rgb(34 211 238 / 36%);
+        --zone-fill-soft: rgb(34 211 238 / 16%);
+        --zone-top: 43%;
+        --zone-height: 20px;
+      }
+
+      .zone.sl {
+        --zone-color: #ec4899;
+        --zone-fill-strong: rgb(236 72 153 / 34%);
+        --zone-fill-soft: rgb(236 72 153 / 14%);
+        --zone-top: 55%;
+        --zone-height: 16px;
+      }
+
+      .zone-start-line {
+        position: absolute;
+        top: calc(var(--anchor-top) - 38px);
+        left: var(--anchor-x);
+        display: var(--visible-start-line);
+        width: 2px;
+        height: 104px;
+        background: var(--anchor-color);
+        box-shadow: 0 0 0 1px rgb(0 0 0 / 40%);
+        transition: left 220ms ease;
+      }
+
+      .zone-start-line::before {
+        position: absolute;
+        top: -26px;
+        left: -38px;
+        width: 78px;
+        padding: 5px 6px;
+        border: 1px solid var(--anchor-color);
+        border-radius: 5px;
+        background: #0b0d10;
+        color: #f8fafc;
+        content: attr(data-label);
+        font: 800 10px/1 system-ui, sans-serif;
+        text-align: center;
+        white-space: nowrap;
+      }
+
+      .zone-start-line.tp,
+      .edge-anchor.tp {
+        --anchor-color: #f97316;
+        --anchor-top: 34%;
+      }
+
+      .zone-start-line.entry,
+      .edge-anchor.entry {
+        --anchor-color: #22d3ee;
+        --anchor-top: 43%;
+      }
+
+      .zone-start-line.sl,
+      .edge-anchor.sl {
+        --anchor-color: #ec4899;
+        --anchor-top: 55%;
+      }
+
+      .edge-anchor {
+        position: absolute;
+        z-index: 12;
+        top: calc(var(--anchor-top) - 38px);
+        left: 0;
+        display: var(--visible-edge-anchor);
+        width: 2px;
+        height: 104px;
+        background: repeating-linear-gradient(
+          to bottom,
+          var(--anchor-color) 0,
+          var(--anchor-color) 6px,
+          transparent 6px,
+          transparent 10px
+        );
+      }
+
+      .edge-anchor::before {
+        position: absolute;
+        top: -32px;
+        left: 8px;
+        width: 132px;
+        padding: 6px 8px;
+        border: 1px solid var(--anchor-color);
+        border-radius: 6px;
+        background: #0b0d10;
+        color: #f8fafc;
+        content: attr(data-label);
+        font: 800 10px/1 system-ui, sans-serif;
+        white-space: nowrap;
+      }
+
+      .edge-anchor::after {
+        position: absolute;
+        top: 52px;
+        left: 0;
+        width: 38px;
+        height: 1px;
+        background: var(--anchor-color);
+        content: "";
+      }
+
+      .rail {
+        position: absolute;
+        top: 0;
+        right: 58px;
+        bottom: 0;
+        width: 196px;
+        border-left: 1px solid #202832;
+        background: rgb(11 13 16 / 92%);
+      }
+
+      .rail-title {
+        display: flex;
+        height: 38px;
+        align-items: center;
+        padding: 0 12px;
+        border-bottom: 1px solid #202832;
+        color: #8b949e;
+        font: 800 10px/1 system-ui, sans-serif;
+        letter-spacing: 0;
+        text-transform: uppercase;
+      }
+
+      .label {
+        position: absolute;
+        right: 10px;
+        width: 154px;
+        min-height: 25px;
+        padding: 6px 8px;
+        border: 1px solid #22d3ee;
+        border-radius: 6px;
+        background: #0b0d10;
+        color: #f8fafc;
+        box-shadow: 0 4px 14px rgb(0 0 0 / 28%);
+        font: 800 11px/1 system-ui, sans-serif;
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .label::before {
+        position: absolute;
+        top: 12px;
+        right: 100%;
+        width: 46px;
+        height: 1px;
+        background: var(--label-color);
+        content: "";
+      }
+
+      .label.entry {
+        --label-color: #22d3ee;
+        top: 39%;
+        border-color: var(--label-color);
+      }
+
+      .label.tp {
+        --label-color: #f97316;
+        top: 32%;
+        border-color: var(--label-color);
+      }
+
+      .label.sl {
+        --label-color: #ec4899;
+        top: 53%;
+        border-color: var(--label-color);
+      }
+
+      .price-axis {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 58px;
+        border-left: 1px solid #222b35;
+        background: #0d1117;
+        color: #8b949e;
+        font: 700 10px/1 system-ui, sans-serif;
+      }
+
+      .price-axis span {
+        position: absolute;
+        right: 8px;
+        transform: translateY(-50%);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page" data-mode="normal">
+      <div class="chart">
+        <div class="toolbar">
+          <button type="button" data-mode="normal" data-active="true">start visible</button>
+          <button type="button" data-mode="panned">panned left</button>
+        </div>
+        <div class="note">
+          <b>Solusi contoh:</b><br>
+          Jika candle entry/start masih terlihat, tampilkan garis start asli. Jika start keluar viewport kiri, tampilkan sticky edge anchor di kiri chart.
+        </div>
+        <div class="viewport">
+          <div class="candles">
+            <div class="candle up" style="left:34px;top:228px;height:28px;--wick-top:-12px;--wick-height:52px"></div>
+            <div class="candle up" style="left:62px;top:249px;height:36px;--wick-top:-16px;--wick-height:65px"></div>
+            <div class="candle down" style="left:90px;top:245px;height:44px;--wick-top:-20px;--wick-height:78px"></div>
+            <div class="candle up" style="left:118px;top:238px;height:52px;--wick-top:-24px;--wick-height:91px"></div>
+            <div class="candle up" style="left:146px;top:220px;height:60px;--wick-top:-12px;--wick-height:84px"></div>
+            <div class="candle down" style="left:174px;top:210px;height:28px;--wick-top:-16px;--wick-height:57px"></div>
+            <div class="candle up" style="left:202px;top:218px;height:36px;--wick-top:-20px;--wick-height:70px"></div>
+            <div class="candle up" style="left:230px;top:202px;height:44px;--wick-top:-24px;--wick-height:83px"></div>
+            <div class="candle down" style="left:258px;top:212px;height:52px;--wick-top:-12px;--wick-height:76px"></div>
+            <div class="candle up" style="left:286px;top:196px;height:60px;--wick-top:-16px;--wick-height:89px"></div>
+            <div class="candle up" style="left:314px;top:206px;height:28px;--wick-top:-20px;--wick-height:62px"></div>
+            <div class="candle down" style="left:342px;top:216px;height:36px;--wick-top:-24px;--wick-height:75px"></div>
+            <div class="candle up" style="left:370px;top:226px;height:44px;--wick-top:-12px;--wick-height:68px"></div>
+            <div class="candle up anchor-candle" style="left:430px;top:240px;height:52px;--wick-top:-16px;--wick-height:81px"></div>
+            <div class="candle down" style="left:482px;top:252px;height:60px;--wick-top:-20px;--wick-height:94px"></div>
+            <div class="candle up" style="left:534px;top:248px;height:28px;--wick-top:-24px;--wick-height:67px"></div>
+            <div class="candle up" style="left:586px;top:232px;height:36px;--wick-top:-12px;--wick-height:60px"></div>
+            <div class="candle down" style="left:638px;top:214px;height:44px;--wick-top:-16px;--wick-height:73px"></div>
+            <div class="candle up" style="left:690px;top:208px;height:52px;--wick-top:-20px;--wick-height:86px"></div>
+            <div class="candle up" style="left:742px;top:198px;height:60px;--wick-top:-24px;--wick-height:99px"></div>
+            <div class="candle down" style="left:794px;top:188px;height:28px;--wick-top:-12px;--wick-height:52px"></div>
+            <div class="candle up" style="left:846px;top:204px;height:36px;--wick-top:-16px;--wick-height:65px"></div>
+            <div class="candle up" style="left:898px;top:218px;height:44px;--wick-top:-20px;--wick-height:78px"></div>
+            <div class="candle down" style="left:950px;top:238px;height:52px;--wick-top:-24px;--wick-height:91px"></div>
+            <div class="candle up" style="left:1002px;top:250px;height:60px;--wick-top:-12px;--wick-height:84px"></div>
+          </div>
+          <div class="zone tp"></div>
+          <div class="zone entry"></div>
+          <div class="zone sl"></div>
+          <div class="zone-start-line tp" data-label="tp start"></div>
+          <div class="zone-start-line entry" data-label="entry start"></div>
+          <div class="zone-start-line sl" data-label="sl start"></div>
+          <div class="edge-anchor tp" data-label="tp off-screen"></div>
+          <div class="edge-anchor entry" data-label="entry off-screen"></div>
+          <div class="edge-anchor sl" data-label="sl off-screen"></div>
+        </div>
+      </div>
+      <aside class="rail">
+        <div class="rail-title">Overlay Labels</div>
+        <div class="label tp">ict - tp</div>
+        <div class="label entry">ict - buy</div>
+        <div class="label sl">ict - sl</div>
+      </aside>
+      <div class="price-axis">
+        <span style="top:40%">4041.41</span>
+        <span style="top:47%">4039.80</span>
+        <span style="top:55%">4032.97</span>
+      </div>
+    </div>
+    <script>
+      const page = document.querySelector(".page");
+      for (const button of document.querySelectorAll(".toolbar button")) {
+        button.addEventListener("click", () => {
+          page.dataset.mode = button.dataset.mode;
+          for (const item of document.querySelectorAll(".toolbar button")) {
+            item.dataset.active = String(item === button);
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

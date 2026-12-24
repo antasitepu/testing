@@ -1,9 +1,11 @@
 use crate::{ServiceError, SessionRecord, SessionSource};
-use chrono::{Datelike, Duration, LocalResult, NaiveDate, NaiveTime, TimeZone, Utc, Weekday};
-use chrono_tz::America::New_York;
+use chrono::{Datelike, NaiveDate, TimeZone, Utc, Weekday};
 use market_domain::{Candle, MarketSession, SessionStatus, Timeframe};
 
-const WEEKLY_POLICY_REFERENCE: &str = "commodity-weekly-v2";
+const WEEKLY_POLICY_REFERENCE: &str = "exness-xauusd-weekly-v1";
+const DAILY_BREAK_START_SECONDS: i64 = 21 * 3_600 + 58 * 60;
+const DAILY_BREAK_END_SECONDS: i64 = 23 * 3_600 + 30;
+const SUNDAY_OPEN_SECONDS: i64 = 23 * 3_600 + 60 + 30;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CandleSessionClass {
@@ -75,9 +77,9 @@ impl TradableCandlePolicy {
 }
 
 #[derive(Clone, Copy, Debug, Default)]
-pub struct CommoditySessionGenerator;
+pub struct ExnessSessionGenerator;
 
-impl CommoditySessionGenerator {
+impl ExnessSessionGenerator {
     pub fn generate(
         &self,
         start_time: i64,
@@ -97,65 +99,99 @@ impl CommoditySessionGenerator {
             .timestamp_millis_opt(end_time - 1)
             .single()
             .ok_or_else(|| ServiceError::InvalidData("invalid generation end".to_owned()))?;
-        let mut date = start.with_timezone(&New_York).date_naive() - Duration::days(3);
-        let last_date = end.with_timezone(&New_York).date_naive() + Duration::days(1);
-        let mut closures = Vec::new();
+        let mut date = start.date_naive().pred_opt().ok_or_else(|| {
+            ServiceError::InvalidData("session generation date overflow".to_owned())
+        })?;
+        let last_date = end.date_naive().succ_opt().ok_or_else(|| {
+            ServiceError::InvalidData("session generation date overflow".to_owned())
+        })?;
+        let mut records = Vec::new();
         while date <= last_date {
-            // Binance's COMMODITY schedule closes only for the weekend, with no daily break.
-            if date.weekday() == Weekday::Fri {
-                let sunday = date + Duration::days(2);
-                closures.push((local_timestamp(date, 17)?, local_timestamp(sunday, 18)?));
+            for (status, segment_start, segment_end) in week_day_segments(date)? {
+                let clipped_start = segment_start.max(start_time);
+                let clipped_end = segment_end.min(end_time);
+                if clipped_start >= clipped_end {
+                    continue;
+                }
+                push_merged_segment(
+                    &mut records,
+                    status,
+                    clipped_start,
+                    clipped_end,
+                    source_event_time,
+                )?;
             }
             date = date.succ_opt().ok_or_else(|| {
                 ServiceError::InvalidData("session generation date overflow".to_owned())
             })?;
         }
-        closures.sort_unstable();
-        let mut clipped: Vec<(i64, i64)> = Vec::new();
-        for (start, end) in closures {
-            let start = start.max(start_time);
-            let end = end.min(end_time);
-            if start >= end {
-                continue;
-            }
-            if let Some(last) = clipped.last_mut()
-                && start <= last.1
-            {
-                last.1 = last.1.max(end);
-            } else {
-                clipped.push((start, end));
-            }
-        }
-
-        let mut records = Vec::new();
-        let mut cursor = start_time;
-        for (closure_start, closure_end) in clipped {
-            if cursor < closure_start {
-                records.push(derived_record(
-                    SessionStatus::Regular,
-                    cursor,
-                    closure_start,
-                    source_event_time,
-                )?);
-            }
-            records.push(derived_record(
-                SessionStatus::NoTrading,
-                closure_start,
-                closure_end,
-                source_event_time,
-            )?);
-            cursor = closure_end;
-        }
-        if cursor < end_time {
-            records.push(derived_record(
-                SessionStatus::Regular,
-                cursor,
-                end_time,
-                source_event_time,
-            )?);
-        }
         Ok(records)
     }
+}
+
+fn week_day_segments(date: NaiveDate) -> Result<Vec<(SessionStatus, i64, i64)>, ServiceError> {
+    let day_start = utc_midnight(date)?;
+    let at = |seconds: i64| day_start + seconds * 1_000;
+    let segments = match date.weekday() {
+        Weekday::Sun => vec![
+            (SessionStatus::NoTrading, at(0), at(SUNDAY_OPEN_SECONDS)),
+            (SessionStatus::Regular, at(SUNDAY_OPEN_SECONDS), at(86_400)),
+        ],
+        Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu => vec![
+            (SessionStatus::Regular, at(0), at(DAILY_BREAK_START_SECONDS)),
+            (
+                SessionStatus::NoTrading,
+                at(DAILY_BREAK_START_SECONDS),
+                at(DAILY_BREAK_END_SECONDS),
+            ),
+            (
+                SessionStatus::Regular,
+                at(DAILY_BREAK_END_SECONDS),
+                at(86_400),
+            ),
+        ],
+        Weekday::Fri => vec![
+            (SessionStatus::Regular, at(0), at(DAILY_BREAK_START_SECONDS)),
+            (
+                SessionStatus::NoTrading,
+                at(DAILY_BREAK_START_SECONDS),
+                at(86_400),
+            ),
+        ],
+        Weekday::Sat => vec![(SessionStatus::NoTrading, at(0), at(86_400))],
+    };
+    Ok(segments)
+}
+
+fn utc_midnight(date: NaiveDate) -> Result<i64, ServiceError> {
+    let midnight = date
+        .and_hms_opt(0, 0, 0)
+        .ok_or_else(|| ServiceError::InvalidData("invalid session date".to_owned()))?;
+    Ok(Utc.from_utc_datetime(&midnight).timestamp_millis())
+}
+
+fn push_merged_segment(
+    records: &mut Vec<SessionRecord>,
+    status: SessionStatus,
+    start_time: i64,
+    end_time: i64,
+    source_event_time: i64,
+) -> Result<(), ServiceError> {
+    if let Some(last) = records.last_mut()
+        && last.session.status == status
+        && last.session.end_time == start_time
+    {
+        last.session.end_time = end_time;
+        last.session.source_event_time = last.session.source_event_time.max(source_event_time);
+        return Ok(());
+    }
+    records.push(derived_record(
+        status,
+        start_time,
+        end_time,
+        source_event_time,
+    )?);
+    Ok(())
 }
 
 pub fn canonicalize_sessions(
@@ -213,10 +249,13 @@ pub fn canonicalize_sessions(
                 "canonical session winner is missing".to_owned(),
             ));
         };
-        if winners
-            .iter()
-            .any(|record| record.session.status != winner.session.status)
-        {
+        // Exness republishes its effective schedule when a session or holiday changes.
+        // A later exchange revision supersedes the earlier one on the overlap.
+        if winners.iter().any(|record| {
+            record.session.status != winner.session.status
+                && (winner.source != SessionSource::ExnessApi
+                    || record.session.source_event_time == winner.session.source_event_time)
+        }) {
             return Err(ServiceError::InvalidData(format!(
                 "equal-precedence session conflict at {segment_start}"
             )));
@@ -234,7 +273,7 @@ pub fn canonicalize_sessions(
             source_reference: winner.source_reference.clone(),
         };
         if let Some(previous) = canonical.last_mut()
-            && same_metadata(previous, &segment)
+            && previous.same_metadata(&segment)
             && previous.session.end_time == segment.session.start_time
         {
             previous.session.end_time = segment.session.end_time;
@@ -247,22 +286,6 @@ pub fn canonicalize_sessions(
         }
     }
     Ok(canonical)
-}
-
-fn local_timestamp(date: NaiveDate, hour: u32) -> Result<i64, ServiceError> {
-    let local =
-        date.and_time(NaiveTime::from_hms_opt(hour, 0, 0).ok_or_else(|| {
-            ServiceError::InvalidData(format!("invalid local session hour {hour}"))
-        })?);
-    match New_York.from_local_datetime(&local) {
-        LocalResult::Single(value) => Ok(value.timestamp_millis()),
-        LocalResult::Ambiguous(_, _) => Err(ServiceError::InvalidData(format!(
-            "ambiguous local session boundary {local}"
-        ))),
-        LocalResult::None => Err(ServiceError::InvalidData(format!(
-            "missing local session boundary {local}"
-        ))),
-    }
 }
 
 fn derived_record(
@@ -279,9 +302,13 @@ fn derived_record(
     })
 }
 
-fn same_metadata(left: &SessionRecord, right: &SessionRecord) -> bool {
-    left.session.session_market == right.session.session_market
-        && left.session.status == right.session.status
-        && left.source == right.source
-        && left.source_reference == right.source_reference
+impl SessionRecord {
+    pub fn same_metadata(&self, other: &Self) -> bool {
+        self.session.session_market == other.session.session_market
+            && self.session.status == other.session.status
+            && self.source == other.source
+            && self.source_reference == other.source_reference
+            && (self.source != SessionSource::ExnessApi
+                || self.session.source_event_time == other.session.source_event_time)
+    }
 }

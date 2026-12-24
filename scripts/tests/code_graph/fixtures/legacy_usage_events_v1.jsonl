@@ -1,0 +1,5 @@
+{"schemaVersion":1,"usageId":"550e8400-e29b-41d4-a716-446655440010","eventType":"context_retrieved","taskCategory":"diagnosis","reasonCode":"diagnosis","timestamp":"2026-07-28T10:00:00Z"}
+{"schemaVersion":1,"usageId":"550e8400-e29b-41d4-a716-446655440010","eventType":"context_refined","taskCategory":"diagnosis","reasonCode":"diagnosis","timestamp":"2026-07-28T10:00:01Z"}
+{"schemaVersion":1,"usageId":"550e8400-e29b-41d4-a716-446655440010","eventType":"context_fallback","taskCategory":"diagnosis","reasonCode":"diagnosis","timestamp":"2026-07-28T10:00:02Z","fallbackCode":"path_not_represented"}
+{"schemaVersion":1,"usageId":"550e8400-e29b-41d4-a716-446655440010","eventType":"task_verified","taskCategory":"diagnosis","reasonCode":"diagnosis","timestamp":"2026-07-28T10:00:03Z","verificationOutcome":"passed"}
+{"schemaVersion":1,"usageId":"550e8400-e29b-41d4-a716-446655440010","eventType":"task_completed","taskCategory":"diagnosis","reasonCode":"diagnosis","timestamp":"2026-07-28T10:00:04Z"}

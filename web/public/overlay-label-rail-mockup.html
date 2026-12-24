@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Overlay Label Rail Mockup</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: #0b0d10;
+        color: #f1f5f9;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      .page {
+        position: relative;
+        width: 100vw;
+        height: 100vh;
+        background: #0b0d10;
+      }
+
+      .chart {
+        position: absolute;
+        inset: 0 254px 0 0;
+        overflow: hidden;
+        background:
+          linear-gradient(#10151b 1px, transparent 1px) 0 0 / 100% 52px,
+          linear-gradient(90deg, #151b22 1px, transparent 1px) 0 0 / 74px 100%,
+          #0b0d10;
+      }
+
+      .note {
+        position: absolute;
+        z-index: 10;
+        top: 14px;
+        left: 16px;
+        padding: 8px 10px;
+        border: 1px solid rgb(148 163 184 / 18%);
+        border-radius: 7px;
+        background: rgb(11 13 16 / 78%);
+        color: #d5d9df;
+        font: 700 11px/1.35 system-ui, sans-serif;
+      }
+
+      .note b {
+        color: #fff;
+      }
+
+      .candle {
+        position: absolute;
+        width: 8px;
+        border-radius: 2px;
+      }
+
+      .candle::before {
+        position: absolute;
+        left: 3px;
+        width: 2px;
+        height: var(--wick-height);
+        top: var(--wick-top);
+        background: inherit;
+        opacity: 0.8;
+        content: "";
+      }
+
+      .up {
+        background: #26a69a;
+      }
+
+      .down {
+        background: #ef5350;
+      }
+
+      .zone {
+        position: absolute;
+        top: var(--top);
+        right: 18px;
+        left: var(--left);
+        height: var(--height);
+        border-top: 1px solid color-mix(in srgb, var(--color) 70%, #f8fafc);
+        border-bottom: 1px solid color-mix(in srgb, var(--color) 70%, #f8fafc);
+        background: color-mix(in srgb, var(--color) 22%, transparent);
+      }
+
+      .zone::before {
+        position: absolute;
+        top: -5px;
+        left: 0;
+        width: 2px;
+        height: calc(100% + 10px);
+        background: var(--color);
+        content: "";
+      }
+
+      .zone-mean-tp {
+        --color: #f97316;
+        --left: 55%;
+        --top: 38%;
+        --height: 16px;
+      }
+
+      .zone-entry {
+        --color: #22d3ee;
+        --left: 48%;
+        --top: 43%;
+        --height: 20px;
+      }
+
+      .zone-trend {
+        --color: #84cc16;
+        --left: 52%;
+        --top: 46%;
+        --height: 18px;
+      }
+
+      .zone-rsi-sl {
+        --color: #ec4899;
+        --left: 50%;
+        --top: 54%;
+        --height: 16px;
+      }
+
+      .price-axis {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        width: 58px;
+        border-left: 1px solid #222b35;
+        background: #0d1117;
+        color: #8b949e;
+        font: 700 10px/1 system-ui, sans-serif;
+      }
+
+      .price-axis span {
+        position: absolute;
+        right: 8px;
+        transform: translateY(-50%);
+      }
+
+      .rail {
+        position: absolute;
+        top: 0;
+        right: 58px;
+        bottom: 0;
+        width: 196px;
+        border-left: 1px solid #202832;
+        background: rgb(11 13 16 / 92%);
+      }
+
+      .rail-title {
+        display: flex;
+        height: 38px;
+        align-items: center;
+        padding: 0 12px;
+        border-bottom: 1px solid #202832;
+        color: #8b949e;
+        font: 800 10px/1 system-ui, sans-serif;
+        letter-spacing: 0;
+        text-transform: uppercase;
+      }
+
+      .label {
+        position: absolute;
+        right: 10px;
+        width: 154px;
+        min-height: 25px;
+        padding: 6px 8px;
+        border: 1px solid var(--color);
+        border-radius: 6px;
+        background: #0b0d10;
+        color: #f8fafc;
+        box-shadow: 0 4px 14px rgb(0 0 0 / 28%);
+        font: 800 11px/1 system-ui, sans-serif;
+        text-align: right;
+        white-space: nowrap;
+      }
+
+      .label::before {
+        position: absolute;
+        top: var(--connector);
+        right: 100%;
+        width: 46px;
+        height: 1px;
+        background: var(--color);
+        opacity: 0.9;
+        content: "";
+      }
+
+      .label.mean {
+        --color: #f97316;
+        --connector: 19px;
+        top: 33%;
+      }
+
+      .label.ict {
+        --color: #22d3ee;
+        --connector: 12px;
+        top: 39%;
+      }
+
+      .label.trend {
+        --color: #84cc16;
+        --connector: 12px;
+        top: 45%;
+      }
+
+      .label.rsi {
+        --color: #ec4899;
+        --connector: 12px;
+        top: 52%;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <div class="chart">
+        <div class="note">
+          <b>Contoh label rail</b><br>
+          Area tetap di chart, keterangan dipindah ke kanan supaya tidak tumpang tindih.
+        </div>
+        <div class="candle up" style="left:34px;top:228px;height:28px;--wick-top:-12px;--wick-height:52px"></div>
+        <div class="candle up" style="left:62px;top:249px;height:36px;--wick-top:-16px;--wick-height:65px"></div>
+        <div class="candle down" style="left:90px;top:245px;height:44px;--wick-top:-20px;--wick-height:78px"></div>
+        <div class="candle up" style="left:118px;top:238px;height:52px;--wick-top:-24px;--wick-height:91px"></div>
+        <div class="candle up" style="left:146px;top:220px;height:60px;--wick-top:-12px;--wick-height:84px"></div>
+        <div class="candle down" style="left:174px;top:210px;height:28px;--wick-top:-16px;--wick-height:57px"></div>
+        <div class="candle up" style="left:202px;top:218px;height:36px;--wick-top:-20px;--wick-height:70px"></div>
+        <div class="candle up" style="left:230px;top:202px;height:44px;--wick-top:-24px;--wick-height:83px"></div>
+        <div class="candle down" style="left:258px;top:212px;height:52px;--wick-top:-12px;--wick-height:76px"></div>
+        <div class="candle up" style="left:286px;top:196px;height:60px;--wick-top:-16px;--wick-height:89px"></div>
+        <div class="candle up" style="left:314px;top:206px;height:28px;--wick-top:-20px;--wick-height:62px"></div>
+        <div class="candle down" style="left:342px;top:216px;height:36px;--wick-top:-24px;--wick-height:75px"></div>
+        <div class="candle up" style="left:370px;top:226px;height:44px;--wick-top:-12px;--wick-height:68px"></div>
+        <div class="candle up" style="left:398px;top:240px;height:52px;--wick-top:-16px;--wick-height:81px"></div>
+        <div class="candle down" style="left:426px;top:252px;height:60px;--wick-top:-20px;--wick-height:94px"></div>
+        <div class="candle up" style="left:454px;top:248px;height:28px;--wick-top:-24px;--wick-height:67px"></div>
+        <div class="candle up" style="left:482px;top:232px;height:36px;--wick-top:-12px;--wick-height:60px"></div>
+        <div class="candle down" style="left:510px;top:214px;height:44px;--wick-top:-16px;--wick-height:73px"></div>
+        <div class="candle up" style="left:538px;top:208px;height:52px;--wick-top:-20px;--wick-height:86px"></div>
+        <div class="candle up" style="left:566px;top:198px;height:60px;--wick-top:-24px;--wick-height:99px"></div>
+        <div class="candle down" style="left:594px;top:188px;height:28px;--wick-top:-12px;--wick-height:52px"></div>
+        <div class="candle up" style="left:622px;top:204px;height:36px;--wick-top:-16px;--wick-height:65px"></div>
+        <div class="candle up" style="left:650px;top:218px;height:44px;--wick-top:-20px;--wick-height:78px"></div>
+        <div class="candle down" style="left:678px;top:238px;height:52px;--wick-top:-24px;--wick-height:91px"></div>
+        <div class="candle up" style="left:706px;top:250px;height:60px;--wick-top:-12px;--wick-height:84px"></div>
+        <div class="candle up" style="left:734px;top:242px;height:28px;--wick-top:-16px;--wick-height:57px"></div>
+        <div class="candle down" style="left:762px;top:226px;height:36px;--wick-top:-20px;--wick-height:70px"></div>
+        <div class="candle up" style="left:790px;top:212px;height:44px;--wick-top:-24px;--wick-height:83px"></div>
+        <div class="candle up" style="left:818px;top:204px;height:52px;--wick-top:-12px;--wick-height:76px"></div>
+        <div class="candle down" style="left:846px;top:216px;height:60px;--wick-top:-16px;--wick-height:89px"></div>
+        <div class="zone zone-mean-tp"></div>
+        <div class="zone zone-entry"></div>
+        <div class="zone zone-trend"></div>
+        <div class="zone zone-rsi-sl"></div>
+      </div>
+      <div class="price-axis">
+        <span style="top:34%">4089.72</span>
+        <span style="top:44%">4041.41</span>
+        <span style="top:48%">4039.80</span>
+        <span style="top:55%">4032.97</span>
+      </div>
+      <aside class="rail">
+        <div class="rail-title">Overlay Labels</div>
+        <div class="label mean">mean - tp</div>
+        <div class="label ict">ict - buy</div>
+        <div class="label trend">trend - buy</div>
+        <div class="label rsi">rsi - sl</div>
+      </aside>
+    </div>
+  </body>
+</html>

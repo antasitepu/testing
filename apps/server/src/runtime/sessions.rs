@@ -2,7 +2,7 @@ use crate::{
     config::AppConfig,
     session_history::{HistoricalSessionCoordinator, load_session_overrides},
 };
-use binance_adapter::BinanceRestClient;
+use exness_adapter::ExnessRestClient;
 use market_domain::Timeframe;
 use market_service::ServiceError;
 use market_storage::{CandleRepository, SessionRepository};
@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 pub async fn prepare_historical_sessions(
     config: &AppConfig,
-    source: Arc<BinanceRestClient>,
+    source: Arc<ExnessRestClient>,
     sessions: Arc<SessionRepository>,
     candles: Arc<CandleRepository>,
     market: &market_domain::Market,

@@ -1,14 +1,14 @@
 use crate::{config::AppConfig, runtime::recovery::reconcile_active_from_m1};
 use analysis_domain::{DirectiveKind, ManagementDirective};
-use binance_adapter::BinanceRestClient;
 use execution_service::{ExecutionSupervisor, SupervisorEvent, SupervisorStep};
 use execution_storage::TrackerRepository;
+use exness_adapter::{ExnessRestClient, ExnessSigner};
 use market_domain::{Symbol, Timeframe};
 use market_storage::CandleRepository;
 use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub const ROLLOVER_REASON: &str = "DEPLOYMENT_VERSION_ROLLOVER";
@@ -23,7 +23,7 @@ pub fn parse_args(
     args: impl IntoIterator<Item = String>,
 ) -> Result<DeploymentRolloverArgs, String> {
     let mut args = args.into_iter();
-    let mut symbol = Symbol::new("XAUUSDT").map_err(|error| error.to_string())?;
+    let mut symbol = Symbol::new("XAUUSD").map_err(|error| error.to_string())?;
     let mut apply = false;
     while let Some(argument) = args.next() {
         match argument.as_str() {
@@ -77,16 +77,28 @@ pub async fn run(
     let initial_open = open_trade_count(&pool, symbol).await?;
 
     let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(20))
         .build()?;
-    let source = BinanceRestClient::new(http, config.binance_rest_base_url.clone());
-    let server_time = source.server_time().await?;
+    let signer = ExnessSigner::new(
+        config.exness_api_key.clone(),
+        config.exness_private_key.expose(),
+    )?;
+    let source = ExnessRestClient::discover(
+        http,
+        config.exness_discovery_base_url.clone(),
+        config.exness_account_id.clone(),
+        signer,
+        symbol.clone(),
+    )
+    .await?;
+    source.point_digits(symbol).await?;
+    let server_time = source.server_time();
     let preview = source
         .klines(symbol, Timeframe::M1, None, Some(server_time), 2)
         .await?
         .into_iter()
         .rfind(|candle| candle.is_closed_at(server_time))
-        .ok_or("Binance returned no closed 1m candle")?;
+        .ok_or("Exness returned no closed 1m candle")?;
 
     if !apply {
         pool.close().await;
@@ -171,7 +183,7 @@ pub async fn run(
 }
 
 async fn catch_up_m1(
-    source: &BinanceRestClient,
+    source: &ExnessRestClient,
     candles: &CandleRepository,
     symbol: &Symbol,
     server_time: i64,

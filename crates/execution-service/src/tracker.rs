@@ -829,9 +829,40 @@ impl TrackerRuntime {
                     .map(|(exit, price)| (key.clone(), signal.clone(), exit, price))
             })
             .collect::<Vec<_>>();
+        let entry_candidates = if replay {
+            Vec::new()
+        } else {
+            let terminal_keys: HashSet<PlanProfileKey> = terminal_recommendations
+                .iter()
+                .map(|(key, _, _, _)| key.clone())
+                .collect();
+            let mut candidates = self
+                .recommendations
+                .iter()
+                .filter_map(|(key, signal)| {
+                    if terminal_keys.contains(key)
+                        || signal.symbol != candle.symbol
+                        || signal.execution_instruction != ExecutionInstruction::LimitZone
+                        || self.entry_boundary(signal) > candle.close_time
+                        || self.market_closed(candle.close_time)
+                        || self
+                            .trades
+                            .get(key)
+                            .is_some_and(|trade| !trade.trade_state.is_terminal())
+                    {
+                        return None;
+                    }
+                    let entry_price = ohlc_limit_zone_entry_price(signal, &candle)?;
+                    Some((key.clone(), signal.clone(), entry_price))
+                })
+                .collect::<Vec<_>>();
+            candidates.sort_by_key(|(key, _, _)| (key.plan, key.target_timeframe));
+            candidates
+        };
         if partial_trades.is_empty()
             && terminal_trades.is_empty()
             && terminal_recommendations.is_empty()
+            && entry_candidates.is_empty()
         {
             let mut transition = DurableTransition::default();
             for checkpoint in excursion_checkpoints {
@@ -1078,6 +1109,80 @@ impl TrackerRuntime {
                     None,
                 ),
             ));
+        }
+        for (key, signal, entry_price) in entry_candidates {
+            let virtual_trade_id = Uuid::now_v7();
+            let step = match virtual_trade_from_entry(
+                &signal,
+                virtual_trade_id,
+                candle.close_time,
+                entry_price,
+                Some(ReconciliationSource::OhlcReconciled),
+            ) {
+                Ok(mut trade) => {
+                    trade.execution_model = ExecutionModel::OhlcConservative;
+                    trade.ambiguity = Ambiguity::None;
+                    self.recommendations.remove(&key);
+                    self.trades.insert(key, trade.clone());
+                    self.forget_replaced_trades();
+                    self.next_trade_sequence.insert(virtual_trade_id, 2);
+                    let feedback = self.entry_feedback(&trade);
+                    DurableTransition {
+                        tracker_state: Some(tracker_state(
+                            &signal,
+                            TrackingHealth::Live,
+                            Some(&trade),
+                        )),
+                        virtual_trade_write: Some(VirtualTradeWrite {
+                            trade: trade.clone(),
+                        }),
+                        trade_events: vec![VirtualTradeEvent {
+                            event_id: Uuid::now_v7(),
+                            virtual_trade_id,
+                            sequence: 1,
+                            kind: VirtualTradeEventKind::EntryTriggered,
+                            event_time: candle.close_time,
+                            payload: json!({
+                                "source": "OHLC_RECONCILED",
+                                "price": entry_price,
+                                "openTime": candle.open_time
+                            }),
+                        }],
+                        signal_events: vec![SignalEvent {
+                            event_id: Uuid::now_v7(),
+                            signal_id: signal.signal_id,
+                            sequence: 1,
+                            kind: SignalEventKind::Triggered,
+                            effective_at: candle.close_time,
+                            recorded_at: candle.close_time,
+                            virtual_trade_id: Some(virtual_trade_id),
+                            price: Some(entry_price),
+                            reason: Some("entry zone touched".to_owned()),
+                        }],
+                        plan_feedback: feedback.into_iter().collect(),
+                        monitoring_events: vec![monitoring_event(
+                            "VIRTUAL_TRADE_OPENED",
+                            "virtual_trade",
+                            Some(virtual_trade_id),
+                            virtual_trade_payload(&trade),
+                        )],
+                        ..DurableTransition::default()
+                    }
+                }
+                Err(TrackerRuntimeError::InvalidSignal(reason))
+                    if reason == EXECUTION_PLAN_RR_FAILED =>
+                {
+                    self.close_recommendation_before_entry(
+                        key,
+                        signal,
+                        candle.close_time,
+                        entry_price,
+                        RecommendationExit::Invalidated(EXECUTION_PLAN_RR_FAILED),
+                    )
+                }
+                Err(error) => return Err(error),
+            };
+            transition.absorb(step);
         }
         for checkpoint in excursion_checkpoints {
             if !handled_trade_ids.contains(&checkpoint.virtual_trade_id) {
@@ -1875,6 +1980,7 @@ pub fn signal_recommendation_payload(signal: &SignalDefinition) -> serde_json::V
         "riskReward": signal.risk_reward.to_string(),
         "confidence": signal.confidence.to_string(),
         "htfContext": signal.htf_context.clone(),
+        "evaluatedAt": signal.evaluated_at,
         "effectiveAt": signal.effective_at,
         "expiresAt": signal.expires_at,
         "releaseId": signal.release_id,
@@ -2382,6 +2488,22 @@ fn recommendation_exit(
     }
 }
 
+/// Conservative OHLC fallback for LIMIT_ZONE entries when ticks are unavailable.
+/// Mirrors the backtest fill rule: open inside the zone fills at the open, otherwise
+/// a wick crossing the nearest zone edge fills at that edge.
+fn ohlc_limit_zone_entry_price(signal: &SignalDefinition, candle: &Candle) -> Option<Decimal> {
+    let zone = signal.entry_zone.as_ref()?;
+    if candle.open >= zone.low && candle.open <= zone.high {
+        Some(candle.open)
+    } else if candle.open < zone.low && candle.high >= zone.low {
+        Some(zone.low)
+    } else if candle.open > zone.high && candle.low <= zone.high {
+        Some(zone.high)
+    } else {
+        None
+    }
+}
+
 fn recommendation_ohlc_exit(
     signal: &SignalDefinition,
     candle: &Candle,
@@ -2735,6 +2857,81 @@ mod bookkeeping_tests {
             Decimal::new(price, 0),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn ohlc_candle_enters_limit_zone_conservatively_when_ticks_were_missed() {
+        let mut runtime = TrackerRuntime::default();
+        let signal = signal(1_000);
+        let key = analysis_domain::PlanProfileKey {
+            symbol: signal.symbol.clone(),
+            plan: signal.plan,
+            target_timeframe: signal.target_timeframe,
+        };
+        runtime.apply(TrackerInput::RecommendationOpened(signal));
+        let candle = market_domain::Candle::new(
+            Symbol::new("XAUUSDT").unwrap(),
+            Timeframe::M1,
+            120_000,
+            179_999,
+            Decimal::new(4115, 0),
+            Decimal::new(4115, 0),
+            Decimal::new(4105, 0),
+            Decimal::new(4108, 0),
+        )
+        .unwrap();
+
+        let transition = runtime.apply(TrackerInput::OhlcReconciliation(candle));
+
+        let trade = runtime.active_trade(&key).expect("zone touch should enter");
+        assert_eq!(trade.actual_entry_price, Decimal::new(4110, 0));
+        assert_eq!(trade.actual_entry_time, 179_999);
+        assert_eq!(
+            trade.execution_model,
+            execution_domain::ExecutionModel::OhlcConservative
+        );
+        assert_eq!(
+            trade.reconciliation_source,
+            Some(execution_domain::ReconciliationSource::OhlcReconciled)
+        );
+        assert!(runtime.active_recommendation(&key).is_none());
+        assert_eq!(transition.trade_events.len(), 1);
+        assert_eq!(
+            transition.trade_events[0].kind,
+            execution_domain::VirtualTradeEventKind::EntryTriggered
+        );
+        assert_eq!(
+            transition.trade_events[0].payload["source"],
+            "OHLC_RECONCILED"
+        );
+    }
+
+    #[test]
+    fn ohlc_candle_does_not_enter_when_target_is_touched_in_same_candle() {
+        let mut runtime = TrackerRuntime::default();
+        let signal = signal(1_000);
+        let key = analysis_domain::PlanProfileKey {
+            symbol: signal.symbol.clone(),
+            plan: signal.plan,
+            target_timeframe: signal.target_timeframe,
+        };
+        runtime.apply(TrackerInput::RecommendationOpened(signal));
+        let candle = market_domain::Candle::new(
+            Symbol::new("XAUUSDT").unwrap(),
+            Timeframe::M1,
+            120_000,
+            179_999,
+            Decimal::new(4115, 0),
+            Decimal::new(4135, 0),
+            Decimal::new(4105, 0),
+            Decimal::new(4110, 0),
+        )
+        .unwrap();
+
+        runtime.apply(TrackerInput::OhlcReconciliation(candle));
+
+        assert!(runtime.active_trade(&key).is_none());
+        assert!(runtime.active_recommendation(&key).is_none());
     }
 
     #[test]

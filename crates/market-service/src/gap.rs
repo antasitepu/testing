@@ -44,14 +44,20 @@ pub fn expected_open_times(
 }
 
 /// Holes behind the newest stored candle are re-checked on every reconciliation
-/// (same 200-bar window the analysis gap gate inspects), so a repair that failed
+/// (at least the 200-bar window the analysis gap gate inspects), so a repair that failed
 /// once is retried instead of being left behind forever.
 const RECONCILE_LOOKBACK_BARS: i64 = 200;
 
 fn reconcile_start(timeframe: Timeframe, oldest: i64, latest: i64) -> i64 {
+    // Keep one full day of minute bars recoverable after an extended feed interruption.
+    let bars = if timeframe == Timeframe::M1 {
+        1_440
+    } else {
+        RECONCILE_LOOKBACK_BARS
+    };
     timeframe
         .duration_ms()
-        .checked_mul(RECONCILE_LOOKBACK_BARS)
+        .checked_mul(bars)
         .map_or(oldest, |lookback| latest.saturating_sub(lookback))
         .max(oldest)
 }
@@ -129,7 +135,7 @@ impl GapReconciler {
         self.hub
             .set_status(&market.symbol, LiveStatus::Degraded)
             .await;
-        for range in contiguous_ranges(&missing, timeframe.duration_ms(), 1_500) {
+        for range in contiguous_ranges(&missing, timeframe.duration_ms(), 1_000) {
             let range_start = *range.first().expect("range is non-empty");
             let range_last = *range.last().expect("range is non-empty");
             let range_end = range_last
@@ -249,8 +255,8 @@ mod tests {
     fn reconcile_start_rechecks_recent_history_but_not_before_oldest() {
         let minute = Timeframe::M1.duration_ms();
         assert_eq!(
-            reconcile_start(Timeframe::M1, 0, 1_000 * minute),
-            800 * minute
+            reconcile_start(Timeframe::M1, 0, 2_000 * minute),
+            560 * minute
         );
         assert_eq!(
             reconcile_start(Timeframe::M1, 50 * minute, 100 * minute),

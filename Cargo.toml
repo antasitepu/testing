@@ -7,7 +7,7 @@ members = [
   "crates/analysis-service",
   "crates/analysis-storage",
   "crates/backtest-engine",
-  "crates/binance-adapter",
+  "crates/exness-adapter",
   "crates/execution-domain",
   "crates/execution-service",
   "crates/execution-storage",
@@ -27,6 +27,8 @@ rust-version = "1.94.1"
 argon2 = { version = "0.5.3", features = ["std"] }
 async-trait = "0.1.89"
 axum = { version = "0.8.9", features = ["macros"] }
+base64 = "0.22.1"
+ed25519-dalek = { version = "2.2.0", features = ["pkcs8", "pem"] }
 chrono = { version = "0.4.45", features = ["serde"] }
 chrono-tz = "0.10.4"
 dotenvy = "0.15.7"

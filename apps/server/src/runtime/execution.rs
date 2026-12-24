@@ -148,9 +148,9 @@ pub async fn run_execution_loop(runtime: ExecutionRuntime) -> Result<(), Executi
                                 )))
                                 .await?;
                             if retry == SupervisorStep::GapDetected {
-                                // Exact REST history is often truncated past Binance
-                                // retention. Rebase only after recovery already ran,
-                                // and log the skipped range for auditability.
+                                // Unsequenced quote ticks (Exness) cannot restore an
+                                // exact trade-id gap. Rebase only after OHLC recovery
+                                // already ran, and log the skipped range for auditability.
                                 let previous_id = trade.aggregate_trade_id.checked_sub(1).ok_or_else(|| {
                                     ExecutionError::InvalidData(
                                         "cannot rebase before aggregate trade zero".to_owned(),
