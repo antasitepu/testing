@@ -6,17 +6,24 @@ on:
       run_id:
         description: Run id whose encrypted result artifacts should be evaluated
         required: true
+  workflow_run:
+    workflows:
+      - backtest
+      - tuning
+    types:
+      - completed
 
 permissions:
   actions: read
   contents: read
 
 concurrency:
-  group: evaluate-${{ inputs.run_id }}
+  group: evaluate-${{ github.event_name }}-${{ inputs.run_id || github.event.workflow_run.id }}
   cancel-in-progress: false
 
 jobs:
   evaluate:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -30,7 +37,7 @@ jobs:
       - name: Download encrypted results
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.run_id }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
         run: |
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "run_id must be an integer"; exit 1; }
           mkdir -p encrypted tree summary
@@ -38,7 +45,7 @@ jobs:
 
       - name: Decrypt and summarize
         env:
-          RUN_ID: ${{ inputs.run_id }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
           RESULTS_AGE_KEY: ${{ secrets.RESULTS_AGE_KEY }}
           RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
         run: |
@@ -63,7 +70,7 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: evaluation-summary-${{ inputs.run_id }}
-          path: evaluation-${{ inputs.run_id }}.tar.gz.age
+          name: evaluation-summary-${{ inputs.run_id || github.event.workflow_run.id }}
+          path: evaluation-${{ inputs.run_id || github.event.workflow_run.id }}.tar.gz.age
           if-no-files-found: error
           retention-days: 7
