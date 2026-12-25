@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import json
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -32,7 +33,21 @@ BASELINE_COLUMNS = [
     "shortTrades",
     "symbol",
     "cutoff",
+    "spreadPrice",
+    "candleReference",
 ]
+
+TRADE_DIAGNOSTIC_COLUMNS = [
+    "trades",
+    "winRate",
+    "netR",
+    "avgMfeR",
+    "avgMaeR",
+    "avgDurationMinutes",
+]
+
+EXIT_REASON_COLUMNS = ["timeframe", "plan", "exitReason", *TRADE_DIAGNOSTIC_COLUMNS]
+SESSION_COLUMNS = ["timeframe", "plan", "session", *TRADE_DIAGNOSTIC_COLUMNS]
 
 GRID_COLUMNS = [
     "timeframe",
@@ -133,6 +148,7 @@ def summarize_baseline(root: Path) -> list[dict[str, str]]:
         if not case:
             continue
         metrics = case["metrics"]
+        spread = (protocol or {}).get("spread") or {}
         rows.append(
             {
                 "timeframe": str(case["timeframe"]),
@@ -148,10 +164,106 @@ def summarize_baseline(root: Path) -> list[dict[str, str]]:
                 "shortTrades": str(metrics["shortTrades"]),
                 "symbol": symbol,
                 "cutoff": str(protocol["cutoff"]) if protocol else "",
+                "spreadPrice": str(spread.get("price", "")),
+                "candleReference": str(spread.get("candleReference", "")),
             }
         )
     rows.sort(key=lambda row: (row["timeframe"], row["plan"]))
     return rows
+
+
+def _session_bucket(entry_ms: int) -> str:
+    hour = datetime.fromtimestamp(entry_ms / 1000, timezone.utc).hour
+    if hour < 7:
+        return "ASIA"
+    if hour < 12:
+        return "LONDON"
+    if hour < 16:
+        return "OVERLAP"
+    if hour < 21:
+        return "NEW_YORK"
+    return "BREAK"
+
+
+def _diagnostic_values(trades: list[dict]) -> dict[str, str]:
+    net_values = []
+    mfe_values = []
+    mae_values = []
+    durations = []
+    wins = 0
+    for trade in trades:
+        net_r = _decimal(str(trade.get("netR", "")))
+        if net_r is not None:
+            net_values.append(net_r)
+            wins += int(net_r > 0)
+        mfe = _decimal(str(trade.get("mfeR", "")))
+        if mfe is not None:
+            mfe_values.append(mfe)
+        mae = _decimal(str(trade.get("maeR", "")))
+        if mae is not None:
+            mae_values.append(mae)
+        duration = trade.get("durationMs")
+        if isinstance(duration, (int, float)):
+            durations.append(Decimal(str(duration)))
+    count = len(trades)
+
+    def average(values: list[Decimal]) -> str:
+        if not values:
+            return ""
+        return f"{sum(values, Decimal(0)) / Decimal(len(values)):.4f}"
+
+    return {
+        "trades": str(count),
+        "winRate": f"{wins / count:.4f}" if count else "",
+        "netR": f"{sum(net_values, Decimal(0)):.4f}",
+        "avgMfeR": average(mfe_values),
+        "avgMaeR": average(mae_values),
+        "avgDurationMinutes": (
+            f"{sum(durations, Decimal(0)) / Decimal(len(durations)) / Decimal(60000):.2f}"
+            if durations
+            else ""
+        ),
+    }
+
+
+def summarize_trade_diagnostics(root: Path) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    grouped_exit: dict[tuple[str, str, str], list[dict]] = {}
+    grouped_session: dict[tuple[str, str, str], list[dict]] = {}
+    for log_path in sorted(root.rglob("baseline-*.log")):
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.startswith("BASELINE_CASE,"):
+                continue
+            case = json.loads(line.split(",", 1)[1])
+            timeframe = str(case.get("timeframe", ""))
+            plan = str(case.get("plan", ""))
+            for trade in case.get("trades", []):
+                exit_reason = str(trade.get("exitReason", ""))
+                grouped_exit.setdefault((timeframe, plan, exit_reason), []).append(trade)
+                entry_time = trade.get("entryTime")
+                if isinstance(entry_time, (int, float)):
+                    session = _session_bucket(int(entry_time))
+                    grouped_session.setdefault((timeframe, plan, session), []).append(trade)
+    exit_rows = []
+    for (timeframe, plan, exit_reason), trades in sorted(grouped_exit.items()):
+        exit_rows.append(
+            {
+                "timeframe": timeframe,
+                "plan": plan,
+                "exitReason": exit_reason,
+                **_diagnostic_values(trades),
+            }
+        )
+    session_rows = []
+    for (timeframe, plan, session), trades in sorted(grouped_session.items()):
+        session_rows.append(
+            {
+                "timeframe": timeframe,
+                "plan": plan,
+                "session": session,
+                **_diagnostic_values(trades),
+            }
+        )
+    return exit_rows, session_rows
 
 
 def _parse_pair_log(path: Path) -> tuple[str | None, dict[tuple[str, str], dict[str, str]]]:
@@ -406,6 +518,15 @@ def summarize(root: Path, output_dir: Path) -> list[Path]:
     if volatility_rows:
         path = output_dir / "volatility-summary.csv"
         _write_csv(path, VOLATILITY_COLUMNS, volatility_rows)
+        written.append(path)
+    exit_rows, session_rows = summarize_trade_diagnostics(root)
+    if exit_rows:
+        path = output_dir / "exit-reason-summary.csv"
+        _write_csv(path, EXIT_REASON_COLUMNS, exit_rows)
+        written.append(path)
+    if session_rows:
+        path = output_dir / "session-summary.csv"
+        _write_csv(path, SESSION_COLUMNS, session_rows)
         written.append(path)
     return written
 

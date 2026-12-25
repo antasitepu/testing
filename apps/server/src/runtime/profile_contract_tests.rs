@@ -81,11 +81,13 @@ fn runtime_profile_contract_matches_fixture() {
 fn research_plans_are_disabled_in_production() {
     let catalog = RuntimeProfileCatalog::current().unwrap();
     for entry in catalog.entries() {
-        let enabled = !matches!(entry.timeframe, Timeframe::M1 | Timeframe::M5)
-            && matches!(
-                entry.plan,
-                PlanKind::Ict | PlanKind::Smc | PlanKind::Quasimodo | PlanKind::TrendBreakout
-            );
+        let enabled = matches!(
+            (entry.plan, entry.timeframe),
+            (
+                PlanKind::TrendBreakout,
+                Timeframe::M15 | Timeframe::H1 | Timeframe::H4 | Timeframe::D1
+            ) | (PlanKind::Ict, Timeframe::M30)
+        );
         assert_eq!(
             entry.enabled, enabled,
             "{:?} {:?}",

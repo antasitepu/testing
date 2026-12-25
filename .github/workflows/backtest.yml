@@ -27,6 +27,17 @@ on:
       raw_window:
         description: Raw candles per fact window; 1000 matches the runtime, other values are diagnostics
         default: "1000"
+      spread_price:
+        description: Constant spread price in quote currency (0 disables spread cost)
+        default: "0"
+      candle_reference:
+        description: OHLC reference side used when spread_price is non-zero
+        type: choice
+        options:
+          - MID
+          - BID
+          - ASK
+        default: MID
       edge:
         description: Also run the entry-edge benchmark (edge-v1) and add EDGE_CASE lines to the results
         type: boolean
@@ -53,6 +64,8 @@ jobs:
           MAX_BARS: ${{ inputs.max_bars }}
           CUTOFF_MS: ${{ inputs.cutoff_ms }}
           RAW_WINDOW: ${{ inputs.raw_window }}
+          SPREAD_PRICE: ${{ inputs.spread_price }}
+          CANDLE_REFERENCE: ${{ inputs.candle_reference }}
           SYMBOL: ${{ inputs.symbol }}
           EDGE: ${{ inputs.edge }}
           RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
@@ -61,6 +74,7 @@ jobs:
           [[ "$RESULTS_AGE_RECIPIENT" == age1* ]] || { echo "RESULTS_AGE_RECIPIENT is not set"; exit 1; }
           [[ "$MAX_BARS" =~ ^[0-9]+$ ]] || { echo "max_bars must be an integer"; exit 1; }
           [[ "$CUTOFF_MS" =~ ^[0-9]+$ ]] || { echo "cutoff_ms must be an integer"; exit 1; }
+          [[ "$SPREAD_PRICE" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "spread_price must be a non-negative decimal"; exit 1; }
           if [[ ! "$RAW_WINDOW" =~ ^[0-9]+$ ]] || (( RAW_WINDOW < 50 )); then
             echo "raw_window must be an integer >= 50"; exit 1
           fi
@@ -188,6 +202,8 @@ jobs:
           GOLD_BASELINE_MAX_BARS: ${{ inputs.max_bars }}
           GOLD_BASELINE_CUTOFF: ${{ inputs.cutoff_ms }}
           GOLD_BASELINE_RAW_WINDOW: ${{ inputs.raw_window }}
+          GOLD_BASELINE_SPREAD_PRICE: ${{ inputs.spread_price }}
+          GOLD_BASELINE_CANDLE_REFERENCE: ${{ inputs.candle_reference }}
           GOLD_EDGE_BENCHMARK: ${{ inputs.edge && '1' || '0' }}
         run: |
           # The log holds results, so it stays off the public job log.

@@ -165,6 +165,54 @@ class GridSummaryTest(unittest.TestCase):
             self.assertEqual(decisions[("5m", "smc")], "INSUFFICIENT_SAMPLE")
 
 
+class TradeDiagnosticsTest(unittest.TestCase):
+    def test_groups_trades_by_exit_reason_and_utc_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            root.mkdir()
+            case = {
+                "timeframe": "15m",
+                "plan": "TREND_BREAKOUT",
+                "trades": [
+                    {
+                        "entryTime": 0,
+                        "durationMs": 1800000,
+                        "exitReason": "TAKE_PROFIT",
+                        "netR": "1.5",
+                        "mfeR": "2.0",
+                        "maeR": "-0.2",
+                    },
+                    {
+                        "entryTime": 8 * 3_600_000,
+                        "durationMs": 600000,
+                        "exitReason": "STOP_LOSS",
+                        "netR": "-1.0",
+                        "mfeR": "0.3",
+                        "maeR": "-1.0",
+                    },
+                    {
+                        "entryTime": 9 * 3_600_000,
+                        "durationMs": 1200000,
+                        "exitReason": "TAKE_PROFIT",
+                        "netR": "0.5",
+                        "mfeR": "1.0",
+                        "maeR": "-0.1",
+                    },
+                ],
+            }
+            (root / "baseline-15m-TREND_BREAKOUT.log").write_text(
+                "BASELINE_CASE," + json.dumps(case) + "\n", encoding="utf-8"
+            )
+            exit_rows, session_rows = summary.summarize_trade_diagnostics(root)
+            exit_by_reason = {row["exitReason"]: row for row in exit_rows}
+            self.assertEqual(exit_by_reason["TAKE_PROFIT"]["trades"], "2")
+            self.assertEqual(exit_by_reason["TAKE_PROFIT"]["netR"], "2.0000")
+            self.assertEqual(exit_by_reason["STOP_LOSS"]["trades"], "1")
+            session_by_name = {row["session"]: row for row in session_rows}
+            self.assertEqual(session_by_name["ASIA"]["trades"], "1")
+            self.assertEqual(session_by_name["LONDON"]["trades"], "2")
+
+
 class VolatilitySummaryTest(unittest.TestCase):
     def test_extracts_vol_case_lines_into_csv(self):
         with tempfile.TemporaryDirectory() as directory:

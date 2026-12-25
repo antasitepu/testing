@@ -88,7 +88,7 @@
   {
     "plan": "ICT",
     "timeframe": "15m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "ICT-runtime-v8",
     "parameterVersion": "ICT-15m-runtime-v2-pp1-pc1",
     "parameters": {
@@ -175,7 +175,7 @@
   {
     "plan": "ICT",
     "timeframe": "1h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "ICT-runtime-v8",
     "parameterVersion": "ICT-1h-runtime-v3-pp1-pc1",
     "parameters": {
@@ -219,7 +219,7 @@
   {
     "plan": "ICT",
     "timeframe": "4h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "ICT-runtime-v8",
     "parameterVersion": "ICT-4h-runtime-v2-pp1-pc1",
     "parameters": {
@@ -262,7 +262,7 @@
   {
     "plan": "ICT",
     "timeframe": "1d",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "ICT-runtime-v8",
     "parameterVersion": "ICT-1d-runtime-v2-pp1-pc1",
     "parameters": {
@@ -383,7 +383,7 @@
   {
     "plan": "SMC",
     "timeframe": "15m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "SMC-runtime-v5",
     "parameterVersion": "SMC-15m-runtime-v3-pp1-pc1",
     "parameters": {
@@ -423,7 +423,7 @@
   {
     "plan": "SMC",
     "timeframe": "30m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "SMC-runtime-v5",
     "parameterVersion": "SMC-30m-runtime-v2-pp1-pc1",
     "parameters": {
@@ -463,7 +463,7 @@
   {
     "plan": "SMC",
     "timeframe": "1h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "SMC-runtime-v5",
     "parameterVersion": "SMC-1h-runtime-v2-pp1-pc1",
     "parameters": {
@@ -503,7 +503,7 @@
   {
     "plan": "SMC",
     "timeframe": "4h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "SMC-runtime-v5",
     "parameterVersion": "SMC-4h-runtime-v2-pp1-pc1",
     "parameters": {
@@ -543,7 +543,7 @@
   {
     "plan": "SMC",
     "timeframe": "1d",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "SMC-runtime-v5",
     "parameterVersion": "SMC-1d-runtime-v3-pp1-pc1",
     "parameters": {
@@ -969,7 +969,7 @@
   {
     "plan": "QUASIMODO",
     "timeframe": "15m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "QUASIMODO-runtime-v7",
     "parameterVersion": "QUASIMODO-15m-runtime-v3-pp1-pc1",
     "parameters": {
@@ -1010,7 +1010,7 @@
   {
     "plan": "QUASIMODO",
     "timeframe": "30m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "QUASIMODO-runtime-v7",
     "parameterVersion": "QUASIMODO-30m-runtime-v3-pp1-pc1",
     "parameters": {
@@ -1051,7 +1051,7 @@
   {
     "plan": "QUASIMODO",
     "timeframe": "1h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "QUASIMODO-runtime-v7",
     "parameterVersion": "QUASIMODO-1h-runtime-v2-pp1-pc1",
     "parameters": {
@@ -1092,7 +1092,7 @@
   {
     "plan": "QUASIMODO",
     "timeframe": "4h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "QUASIMODO-runtime-v7",
     "parameterVersion": "QUASIMODO-4h-runtime-v2-pp1-pc1",
     "parameters": {
@@ -1133,7 +1133,7 @@
   {
     "plan": "QUASIMODO",
     "timeframe": "1d",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "QUASIMODO-runtime-v7",
     "parameterVersion": "QUASIMODO-1d-runtime-v2-pp1-pc1",
     "parameters": {
@@ -1306,7 +1306,7 @@
   {
     "plan": "TREND_BREAKOUT",
     "timeframe": "30m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "TREND_BREAKOUT-runtime-v5",
     "parameterVersion": "TREND_BREAKOUT-30m-runtime-v2-pp1-pc1",
     "parameters": {

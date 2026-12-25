@@ -584,15 +584,17 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
 }
 
 /// Research candidates stay disabled in production until they pass the sealed
-/// test window and the vault. RSI and Mean Reversion were disabled after the
-/// Exness XAUUSD baseline review; the remaining active plans are restricted to
-/// 15m and higher until the low-timeframe redesign is validated.
+/// test window and the vault. The Exness XAUUSD baseline review left only the
+/// positive full-history evidence profiles enabled until their redesign is
+/// validated.
 const fn runtime_enabled(plan: PlanKind, timeframe: Timeframe) -> bool {
-    !matches!(timeframe, Timeframe::M1 | Timeframe::M5)
-        && matches!(
-            plan,
-            PlanKind::Ict | PlanKind::Smc | PlanKind::Quasimodo | PlanKind::TrendBreakout
-        )
+    matches!(
+        (plan, timeframe),
+        (
+            PlanKind::TrendBreakout,
+            Timeframe::M15 | Timeframe::H1 | Timeframe::H4 | Timeframe::D1
+        ) | (PlanKind::Ict, Timeframe::M30)
+    )
 }
 
 fn runtime_position_management(
