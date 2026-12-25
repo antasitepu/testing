@@ -169,7 +169,18 @@ test("runner overlays reconcile after TP1 on desktop and mobile without overlap"
   await page.reload();
   await expect(page.locator("#live-status")).toHaveText("READY");
   await expect(page.locator('[data-zone-id="trade:trade-open-1:tp1"]')).toHaveCount(1);
-  await request.get(`${FIXTURE_ORIGIN}/__emit-monitoring?cursor=5`);
+  await expect
+    .poll(async () => {
+      const requests = await fixtureRequests(request);
+      const monitoringRequests = requests.filter((item) => item.path === "/api/v1/monitoring-stream");
+      return monitoringRequests.filter((item) => item.method === "GET").length -
+        monitoringRequests.filter((item) => item.method === "CLOSE").length;
+    })
+    .toBe(1);
+  const emittedMobile = await request
+    .get(`${FIXTURE_ORIGIN}/__emit-monitoring?cursor=5`)
+    .then((response) => response.json());
+  expect(emittedMobile.delivered).toBe(1);
   await expect(page.locator('[data-zone-id="trade:trade-open-1:tp1"]')).toHaveCount(0);
   await expectNoOverlaps(page.locator(".chart-label-rail__item"));
   await expectNoOverlaps(page.locator("#notification-region, .chart-label-rail__item"));
