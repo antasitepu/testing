@@ -268,10 +268,17 @@ fn raw_breakout(
     let Some((_, observation)) = latest_donchian(snapshot)? else {
         return Ok(None);
     };
+    let Some(atr) = decimal_fact(snapshot, FactKind::Atr)? else {
+        return Ok(None);
+    };
+    if atr <= Decimal::ZERO {
+        return Ok(None);
+    }
+    let margin = (atr * min_breakout_atr_fraction()).max(snapshot.price_tick);
     let direction = if observation.close > observation.upper {
-        Some(Direction::Buy)
+        (observation.close - observation.upper >= margin).then_some(Direction::Buy)
     } else if observation.close < observation.lower {
-        Some(Direction::Sell)
+        (observation.lower - observation.close >= margin).then_some(Direction::Sell)
     } else {
         None
     };
