@@ -446,10 +446,15 @@ fn build_signal(
     } else {
         setup.donchian.lower
     };
+    let thesis = match setup.direction {
+        Direction::Buy => breakout_level - setup.atr * parameters.thesis_buffer_atr,
+        Direction::Sell => breakout_level + setup.atr * parameters.thesis_buffer_atr,
+        Direction::None => return Ok(None),
+    };
     let Some(mut execution_plan) = materialize_execution_plan(
         setup.direction,
         entry,
-        breakout_level,
+        thesis,
         primary_target,
         setup.atr,
         parameters.initial_stop_atr_multiplier,

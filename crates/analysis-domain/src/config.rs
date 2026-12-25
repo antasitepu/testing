@@ -193,6 +193,14 @@ pub struct TrendBreakoutParameters {
     /// re-entry on timeframes where the lock was rejected.
     #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
     pub reentry_lock: bool,
+    /// Extra distance below/above the breakout level for thesis invalidation.
+    #[serde(default, skip_serializing_if = "is_zero_decimal")]
+    pub thesis_buffer_atr: Decimal,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero_decimal(value: &Decimal) -> bool {
+    value.is_zero()
 }
 
 fn enabled() -> bool {
@@ -457,6 +465,9 @@ impl PlanParameters {
                     parameters.atr_period,
                     parameters.chandelier_period,
                 ])?;
+                if parameters.thesis_buffer_atr < Decimal::ZERO {
+                    return Err(PlanParameterError::InvalidRange);
+                }
                 positive_decimals(&[
                     parameters.minimum_adx,
                     parameters.initial_stop_atr_multiplier,

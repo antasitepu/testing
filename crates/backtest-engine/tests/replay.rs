@@ -92,6 +92,7 @@ fn profile(release_id: Uuid) -> MaterializedProfile {
             chandelier_period: 2,
             chandelier_atr_multiplier: Decimal::ONE,
             reentry_lock: true,
+            thesis_buffer_atr: Decimal::ZERO,
         }),
         required_timeframes: vec![Timeframe::M1],
         minimum_history_bars: 2,

@@ -61,6 +61,7 @@ fn profile() -> MaterializedProfile {
             chandelier_period: 20,
             chandelier_atr_multiplier: Decimal::new(3, 0),
             reentry_lock: true,
+            thesis_buffer_atr: Decimal::ZERO,
         }),
         required_timeframes: vec![Timeframe::M5],
         minimum_history_bars: 100,

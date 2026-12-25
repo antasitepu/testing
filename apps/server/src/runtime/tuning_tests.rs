@@ -4600,6 +4600,7 @@ fn trend_breakout_candidates(timeframe: Timeframe) -> Vec<Candidate> {
                                 chandelier_period: 22,
                                 chandelier_atr_multiplier: Decimal::new(3, 0),
                                 reentry_lock: !matches!(timeframe, Timeframe::M1 | Timeframe::M5),
+                                thesis_buffer_atr: Decimal::ZERO,
                             }),
                         });
                     }
