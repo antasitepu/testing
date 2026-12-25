@@ -89,5 +89,5 @@ fn trade(symbol: &Symbol, id: i64, trade_time: i64, price: i64) -> AggregateTrad
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }

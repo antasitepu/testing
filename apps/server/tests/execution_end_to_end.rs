@@ -261,7 +261,7 @@ fn cursor(id: i64) -> MarketCursor {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn dec(value: i64) -> Decimal {

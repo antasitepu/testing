@@ -20,7 +20,7 @@ fn fixture() -> Fixture {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn candles(values: &[[i64; 4]]) -> Vec<Candle> {

@@ -25,7 +25,7 @@ fn windows() -> ResearchWindows {
 fn candle(start: i64, index: usize, open: i64, high: i64, low: i64, close: i64) -> Candle {
     let open_time = start + index as i64 * BAR;
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         Timeframe::M5,
         open_time,
         open_time + BAR - 1,

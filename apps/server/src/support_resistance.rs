@@ -138,7 +138,7 @@ mod tests {
     fn fact(side: LiquiditySide, low: i64, high: i64, ordinal: u32) -> ConfirmedFact<Value> {
         let pool = LiquidityPool {
             id: FactId {
-                symbol: Symbol::new("XAUUSDT").unwrap(),
+                symbol: Symbol::new("XAUUSD").unwrap(),
                 timeframe: Timeframe::M1,
                 kind: FactKind::Liquidity,
                 confirmed_at: i64::from(ordinal) * 60_000,
@@ -162,7 +162,7 @@ mod tests {
 
     fn candle(open_time: i64, low: i64, high: i64, close: i64) -> Candle {
         Candle::new(
-            Symbol::new("XAUUSDT").unwrap(),
+            Symbol::new("XAUUSD").unwrap(),
             Timeframe::M1,
             open_time,
             open_time + 59_999,

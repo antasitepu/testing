@@ -43,7 +43,7 @@ fn candle_opening_before_listing_is_excluded_instead_of_failing() {
 
 fn candle(open_time: i64) -> Candle {
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         Timeframe::M1,
         open_time,
         open_time + 59_999,

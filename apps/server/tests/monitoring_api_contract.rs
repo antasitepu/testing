@@ -45,7 +45,7 @@ impl MonitoringStore for FakeMonitoring {
         Ok(MonitoringSnapshot {
             recommendations: vec![json!({
                 "signalId": Uuid::now_v7(),
-                "symbol": "XAUUSDT",
+                "symbol": "XAUUSD",
                 "plan": "RSI",
                 "timeframe": "1m",
                 "direction": "BUY",
@@ -57,7 +57,7 @@ impl MonitoringStore for FakeMonitoring {
             virtual_trades: vec![json!({
                 "virtualTradeId": Uuid::now_v7(),
                 "signalId": Uuid::now_v7(),
-                "symbol": "XAUUSDT",
+                "symbol": "XAUUSD",
                 "plan": "RSI",
                 "timeframe": "1m",
                 "direction": "BUY",
@@ -84,7 +84,7 @@ impl MonitoringStore for FakeMonitoring {
                 "reconciliationSource": "OHLC_RECONCILED"
             })],
             summaries: vec![json!({"plan": "ICT", "condition": "BUY"})],
-            health: BTreeMap::from([("XAUUSDT".to_owned(), TrackingHealth::Live)]),
+            health: BTreeMap::from([("XAUUSD".to_owned(), TrackingHealth::Live)]),
             latest_cursor: 7,
         })
     }
@@ -108,7 +108,7 @@ impl MonitoringStore for FakeMonitoring {
                 payload: json!({
                     "virtualTradeId": Uuid::now_v7(),
                     "signalId": Uuid::now_v7(),
-                    "symbol": "XAUUSDT",
+                    "symbol": "XAUUSD",
                     "plan": "RSI",
                     "timeframe": "1m",
                     "direction": "BUY",
@@ -178,7 +178,7 @@ impl VirtualTradeStore for FakeVirtualTrades {
         &self,
         query: VirtualTradeHistoryQuery,
     ) -> Result<VirtualTradeHistoryPage, ExecutionError> {
-        assert_eq!(query.symbol.as_deref(), Some("XAUUSDT"));
+        assert_eq!(query.symbol.as_deref(), Some("XAUUSD"));
         assert!(matches!(
             query.timeframe.as_deref(),
             Some("1m" | "5m" | "15m")
@@ -187,7 +187,7 @@ impl VirtualTradeStore for FakeVirtualTrades {
             items: vec![json!({
                 "virtualTradeId": Uuid::now_v7(),
                 "signalId": Uuid::now_v7(),
-                "symbol": "XAUUSDT",
+                "symbol": "XAUUSD",
                 "plan": "RSI",
                 "timeframe": query.timeframe.clone().unwrap_or_else(|| "1m".to_owned()),
                 "interval": query.timeframe.clone().unwrap_or_else(|| "1m".to_owned()),
@@ -215,7 +215,7 @@ impl RejectedCandidateStore for FakeRejectedCandidates {
         &self,
         query: RejectedPlanCandidateQuery,
     ) -> Result<Vec<RejectedPlanCandidate>, AnalysisServiceError> {
-        assert_eq!(query.symbol.as_str(), "XAUUSDT");
+        assert_eq!(query.symbol.as_str(), "XAUUSD");
         assert_eq!(
             query.timeframes,
             vec![Timeframe::M1, Timeframe::M5, Timeframe::M15]
@@ -249,7 +249,7 @@ impl ScalpingAuditStore for FakeScalpingAudits {
         &self,
         query: ScalpingAuditSnapshotQuery,
     ) -> Result<ScalpingAuditSnapshotPage, ExecutionError> {
-        assert_eq!(query.symbol.as_deref(), Some("XAUUSDT"));
+        assert_eq!(query.symbol.as_deref(), Some("XAUUSD"));
         assert!(query.limit <= 10);
         let mut items = self.snapshots.lock().unwrap().clone();
         items.sort_by(|left, right| right.created_at_ms.cmp(&left.created_at_ms));
@@ -465,7 +465,7 @@ async fn monitoring_snapshot_has_complete_contract() {
         1_782_290_700_000_i64
     );
     assert_eq!(body["virtualTrades"][0]["actualEntryPrice"], "4105.00");
-    assert_eq!(body["health"]["XAUUSDT"], "LIVE");
+    assert_eq!(body["health"]["XAUUSD"], "LIVE");
 }
 
 #[tokio::test]
@@ -586,11 +586,10 @@ async fn runtime_strategy_summary_joins_profiles_and_monitoring_state() {
             .with_monitoring(monitoring),
     );
 
-    let (status, body) =
-        json_response(app, "/api/v1/runtime/strategy-summary?symbol=XAUUSDT").await;
+    let (status, body) = json_response(app, "/api/v1/runtime/strategy-summary?symbol=XAUUSD").await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["symbol"], "XAUUSDT");
+    assert_eq!(body["symbol"], "XAUUSD");
     assert_eq!(body["totalProfiles"], 1);
     assert_eq!(body["activeOverlayCount"], 2);
     assert_eq!(body["openTradeCount"], 1);
@@ -718,7 +717,7 @@ async fn runtime_scalping_dashboard_reports_locked_profiles_journal_and_live_aud
     );
 
     let (status, body) =
-        json_response(app, "/api/v1/runtime/scalping-dashboard?symbol=XAUUSDT").await;
+        json_response(app, "/api/v1/runtime/scalping-dashboard?symbol=XAUUSD").await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["mode"], "SCALPING");
@@ -799,18 +798,18 @@ async fn runtime_scalping_audit_snapshots_can_be_created_and_listed() {
     let (status, created) = request_json_response(
         app.clone(),
         "POST",
-        "/api/v1/runtime/scalping-audit-snapshots?symbol=XAUUSDT",
+        "/api/v1/runtime/scalping-audit-snapshots?symbol=XAUUSD",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(created["mode"], "SCALPING");
-    assert_eq!(created["symbol"], "XAUUSDT");
+    assert_eq!(created["symbol"], "XAUUSD");
     assert_eq!(created["report"]["lockedProfiles"], 1);
     assert_eq!(created["audit"]["rows"][0]["status"], "WATCH");
 
     let (status, listed) = json_response(
         app,
-        "/api/v1/runtime/scalping-audit-snapshots?symbol=XAUUSDT&limit=10",
+        "/api/v1/runtime/scalping-audit-snapshots?symbol=XAUUSD&limit=10",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -852,12 +851,12 @@ async fn runtime_scalping_audit_comparison_reports_latest_snapshot_deltas() {
 
     let (status, body) = json_response(
         app,
-        "/api/v1/runtime/scalping-audit-comparison?symbol=XAUUSDT",
+        "/api/v1/runtime/scalping-audit-comparison?symbol=XAUUSD",
     )
     .await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["symbol"], "XAUUSDT");
+    assert_eq!(body["symbol"], "XAUUSD");
     assert_eq!(body["rows"][0]["timeframe"], "1m");
     assert_eq!(body["rows"][0]["plan"], "RSI");
     assert_eq!(body["rows"][0]["status"], "OK");
@@ -899,13 +898,13 @@ fn state() -> AppState {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn scalping_snapshot(created_at_ms: i64, audit: Value) -> ScalpingAuditSnapshot {
     ScalpingAuditSnapshot {
         snapshot_id: Uuid::now_v7(),
-        symbol: "XAUUSDT".to_owned(),
+        symbol: "XAUUSD".to_owned(),
         mode: "SCALPING".to_owned(),
         timeframes: vec!["1m".to_owned(), "5m".to_owned(), "15m".to_owned()],
         report: json!({"lockedProfiles": 18, "totalProfiles": 18}),

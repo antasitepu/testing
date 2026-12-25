@@ -10,7 +10,7 @@ const HOUR: i64 = 3_600_000;
 
 fn candle(timeframe: Timeframe, open_time: i64, high: i64, low: i64) -> Candle {
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         timeframe,
         open_time,
         open_time + timeframe.duration_ms() - 1,

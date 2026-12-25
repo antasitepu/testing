@@ -7,7 +7,7 @@ use rust_decimal::Decimal;
 use tokio::time::{Duration, timeout};
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn candle(timeframe: Timeframe, open_time: i64) -> Candle {

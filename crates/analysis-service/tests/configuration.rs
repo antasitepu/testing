@@ -13,7 +13,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn next_higher(timeframe: Timeframe) -> Option<Timeframe> {

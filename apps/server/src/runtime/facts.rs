@@ -801,7 +801,7 @@ mod related_gap_tests {
     fn candle(index: i64, open: i64, high: i64, low: i64, close: i64) -> Candle {
         let open_time = index * Timeframe::M1.duration_ms();
         Candle::new(
-            Symbol::new("XAUUSDT").unwrap(),
+            Symbol::new("XAUUSD").unwrap(),
             Timeframe::M1,
             open_time,
             open_time + Timeframe::M1.duration_ms() - 1,

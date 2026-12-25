@@ -567,7 +567,7 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
     RuntimeProfileCatalogEntry {
         plan,
         timeframe,
-        enabled: runtime_enabled(plan),
+        enabled: runtime_enabled(plan, timeframe),
         algorithm_version: runtime_algorithm_version(plan),
         parameter_version: runtime_parameter_version(plan, timeframe),
         parameters: default_parameters(plan, timeframe),
@@ -584,13 +584,15 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
 }
 
 /// Research candidates stay disabled in production until they pass the sealed
-/// test window and the vault. RSI and Mean Reversion were also disabled after
-/// the Exness XAUUSD baseline review showed consistently negative results.
-const fn runtime_enabled(plan: PlanKind) -> bool {
-    matches!(
-        plan,
-        PlanKind::Ict | PlanKind::Smc | PlanKind::Quasimodo | PlanKind::TrendBreakout
-    )
+/// test window and the vault. RSI and Mean Reversion were disabled after the
+/// Exness XAUUSD baseline review; the remaining active plans are restricted to
+/// 15m and higher until the low-timeframe redesign is validated.
+const fn runtime_enabled(plan: PlanKind, timeframe: Timeframe) -> bool {
+    !matches!(timeframe, Timeframe::M1 | Timeframe::M5)
+        && matches!(
+            plan,
+            PlanKind::Ict | PlanKind::Smc | PlanKind::Quasimodo | PlanKind::TrendBreakout
+        )
 }
 
 fn runtime_position_management(

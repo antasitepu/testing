@@ -19,7 +19,7 @@ const ATR: i64 = 4;
 const MIDDLE: i64 = 4_100;
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn dec(value: i64, scale: u32) -> Decimal {

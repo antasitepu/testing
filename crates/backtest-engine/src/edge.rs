@@ -730,7 +730,7 @@ mod tests {
 
     #[test]
     fn synthetic_signal_never_takes_the_mean_reversion_path() {
-        let symbol = Symbol::new("XAUUSDT").unwrap();
+        let symbol = Symbol::new("XAUUSD").unwrap();
         let candles: Vec<_> = (0..2)
             .map(|index| {
                 Candle::new(

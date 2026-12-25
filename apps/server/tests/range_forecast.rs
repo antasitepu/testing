@@ -13,7 +13,7 @@ fn model() -> RangeModel {
     RangeModel {
         vol_version: "vol-v1".to_owned(),
         model: "HAR_RANGE_SEASONAL".to_owned(),
-        symbol: "XAUUSDT".to_owned(),
+        symbol: "XAUUSD".to_owned(),
         timeframe: "15m".to_owned(),
         horizon_bars: HORIZON_BARS,
         coefficients: vec![1.1, 0.5, 0.3, 0.1, 1.0],
@@ -31,7 +31,7 @@ fn quarters(count: i64) -> Vec<Candle> {
             let half = 100 + (index * 37) % 150;
             let close = 400_000 + (index * 53) % 900;
             Candle::new(
-                Symbol::new("XAUUSDT").unwrap(),
+                Symbol::new("XAUUSD").unwrap(),
                 Timeframe::M15,
                 START + index * QUARTER,
                 START + (index + 1) * QUARTER - 1,
@@ -184,7 +184,7 @@ async fn live_forecast_from_the_local_database() {
         .forecast(
             &MarketRepository::new(pool.clone()),
             &CandleRepository::new(pool.clone()),
-            &Symbol::new("XAUUSDT").unwrap(),
+            &Symbol::new("XAUUSD").unwrap(),
             now,
         )
         .await
@@ -198,14 +198,14 @@ async fn live_forecast_from_the_local_database() {
 #[test]
 fn the_shipped_model_file_loads_and_validates() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../research/models/range-forecast-xauusdt-15m-vol-v1.json");
+        .join("../../research/models/range-forecast-xauusd-15m-vol-v1.json");
     let Ok(text) = std::fs::read_to_string(&path) else {
         eprintln!("skipped: {} is not in this checkout", path.display());
         return;
     };
     let model: RangeModel = serde_json::from_str(&text).unwrap();
     assert_eq!(model.validated_timeframe(), Ok(Timeframe::M15));
-    assert_eq!(model.symbol, "XAUUSDT");
+    assert_eq!(model.symbol, "XAUUSD");
 }
 
 fn event(kind: EventKind, start: i64, end: i64) -> MacroEvent {

@@ -63,7 +63,7 @@ fn runtime_profile_contract_matches_fixture() {
             .all(|plan| registry.get(plan).is_some())
     );
 
-    let rows = profile_contract_rows(Symbol::new("XAUUSDT").unwrap());
+    let rows = profile_contract_rows(Symbol::new("XAUUSD").unwrap());
     assert_eq!(rows.len(), PlanKind::ALL.len() * Timeframe::ALL.len());
 
     let unique = rows
@@ -81,15 +81,13 @@ fn runtime_profile_contract_matches_fixture() {
 fn research_plans_are_disabled_in_production() {
     let catalog = RuntimeProfileCatalog::current().unwrap();
     for entry in catalog.entries() {
-        let disabled = matches!(
-            entry.plan,
-            PlanKind::SessionBreakout
-                | PlanKind::VolatilitySqueeze
-                | PlanKind::Rsi
-                | PlanKind::MeanReversion
-        );
+        let enabled = !matches!(entry.timeframe, Timeframe::M1 | Timeframe::M5)
+            && matches!(
+                entry.plan,
+                PlanKind::Ict | PlanKind::Smc | PlanKind::Quasimodo | PlanKind::TrendBreakout
+            );
         assert_eq!(
-            entry.enabled, !disabled,
+            entry.enabled, enabled,
             "{:?} {:?}",
             entry.plan, entry.timeframe
         );
@@ -128,7 +126,7 @@ fn daily_smc_disables_unavailable_higher_timeframe_filter() {
         let profile = catalog
             .profile(
                 uuid::Uuid::nil(),
-                Symbol::new("XAUUSDT").unwrap(),
+                Symbol::new("XAUUSD").unwrap(),
                 PlanKind::Smc,
                 timeframe,
             )
@@ -161,7 +159,7 @@ fn stage_a_runtime_identity_remains_rsi_v4() {
         .unwrap()
         .profile(
             release_id,
-            Symbol::new("XAUUSDT").unwrap(),
+            Symbol::new("XAUUSD").unwrap(),
             PlanKind::Rsi,
             Timeframe::M5,
         )

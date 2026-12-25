@@ -150,7 +150,7 @@ fn flat_run_audit_reports_regular_runs_without_mutating_sessions() {
 
 fn flat_candle(open_time: i64, price: i64) -> Candle {
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         Timeframe::M1,
         open_time,
         open_time + 59_999,

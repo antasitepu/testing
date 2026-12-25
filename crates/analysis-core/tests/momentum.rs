@@ -24,7 +24,7 @@ fn fixture() -> Fixture {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn fact_id(kind: FactKind, ordinal: u32, confirmed_at: i64) -> FactId {

@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 fn input(release_id: Uuid) -> BacktestRunInput {
     BacktestRunInput {
-        symbol: Symbol::new("XAUUSDT").unwrap(),
+        symbol: Symbol::new("XAUUSD").unwrap(),
         plan: PlanKind::TrendBreakout,
         target_timeframe: Timeframe::M1,
         start_time: 0,

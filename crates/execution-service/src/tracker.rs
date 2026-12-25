@@ -2818,7 +2818,7 @@ mod bookkeeping_tests {
     fn signal(effective_at: i64) -> SignalDefinition {
         SignalDefinition {
             signal_id: Uuid::now_v7(),
-            symbol: Symbol::new("XAUUSDT").unwrap(),
+            symbol: Symbol::new("XAUUSD").unwrap(),
             plan: PlanKind::Ict,
             target_timeframe: Timeframe::M1,
             evaluated_at: effective_at,
@@ -2848,7 +2848,7 @@ mod bookkeeping_tests {
 
     fn trade(id: i64, price: i64) -> AggregateTrade {
         AggregateTrade::new(
-            Symbol::new("XAUUSDT").unwrap(),
+            Symbol::new("XAUUSD").unwrap(),
             id,
             id,
             id,
@@ -2870,7 +2870,7 @@ mod bookkeeping_tests {
         };
         runtime.apply(TrackerInput::RecommendationOpened(signal));
         let candle = market_domain::Candle::new(
-            Symbol::new("XAUUSDT").unwrap(),
+            Symbol::new("XAUUSD").unwrap(),
             Timeframe::M1,
             120_000,
             179_999,
@@ -2917,7 +2917,7 @@ mod bookkeeping_tests {
         };
         runtime.apply(TrackerInput::RecommendationOpened(signal));
         let candle = market_domain::Candle::new(
-            Symbol::new("XAUUSDT").unwrap(),
+            Symbol::new("XAUUSD").unwrap(),
             Timeframe::M1,
             120_000,
             179_999,

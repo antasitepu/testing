@@ -224,7 +224,7 @@ impl SyncStore for FakeSync {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn market() -> Market {

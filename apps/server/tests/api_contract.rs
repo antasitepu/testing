@@ -251,7 +251,7 @@ impl SyncStore for FakeSync {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn candle(open_time: i64) -> Candle {
@@ -394,11 +394,11 @@ async fn markets_candles_and_sync_status_have_stable_json_contracts() {
 
     let (status, markets) = json_response(app.clone(), "/api/v1/markets").await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(markets[0]["symbol"], "XAUUSDT");
+    assert_eq!(markets[0]["symbol"], "XAUUSD");
     assert_eq!(markets[0]["intervals"].as_array().unwrap().len(), 7);
 
     let (status, candles) =
-        json_response(app.clone(), "/api/v1/candles?symbol=XAUUSDT&interval=1m").await;
+        json_response(app.clone(), "/api/v1/candles?symbol=XAUUSD&interval=1m").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(candles["data"][0]["open"], "4100.00");
     assert_eq!(candles["nextBefore"], 60_000);
@@ -406,12 +406,12 @@ async fn markets_candles_and_sync_status_have_stable_json_contracts() {
 
     let (_, before) = json_response(
         app.clone(),
-        "/api/v1/candles?symbol=XAUUSDT&interval=1m&before=120000",
+        "/api/v1/candles?symbol=XAUUSD&interval=1m&before=120000",
     )
     .await;
     assert_eq!(before["data"].as_array().unwrap().len(), 1);
 
-    let (status, sync) = json_response(app, "/api/v1/sync-status?symbol=XAUUSDT").await;
+    let (status, sync) = json_response(app, "/api/v1/sync-status?symbol=XAUUSD").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(sync[0]["recentSyncStatus"], "complete");
     assert_eq!(sync[0]["backfillStatus"], "running");
@@ -422,10 +422,10 @@ async fn invalid_queries_are_400_and_storage_failure_is_503() {
     let (state, candles, _) = state(16);
     let app = api::router(state);
     for uri in [
-        "/api/v1/candles?symbol=xauusdt&interval=1m",
-        "/api/v1/candles?symbol=XAUUSDT&interval=2m",
-        "/api/v1/candles?symbol=XAUUSDT&interval=1m&limit=0",
-        "/api/v1/candles?symbol=XAUUSDT&interval=1m&limit=5001",
+        "/api/v1/candles?symbol=xauusd&interval=1m",
+        "/api/v1/candles?symbol=XAUUSD&interval=2m",
+        "/api/v1/candles?symbol=XAUUSD&interval=1m&limit=0",
+        "/api/v1/candles?symbol=XAUUSD&interval=1m&limit=5001",
     ] {
         let (status, body) = json_response(app.clone(), uri).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -433,7 +433,7 @@ async fn invalid_queries_are_400_and_storage_failure_is_503() {
     }
 
     candles.fail.store(true, Ordering::SeqCst);
-    let (status, body) = json_response(app, "/api/v1/candles?symbol=XAUUSDT&interval=1m").await;
+    let (status, body) = json_response(app, "/api/v1/candles?symbol=XAUUSD&interval=1m").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["code"], "storage_unavailable");
 }
@@ -443,7 +443,7 @@ async fn analysis_projection_history_and_ordered_stream_have_stable_contracts() 
     let (state, _, _) = state(16);
     let store = analysis_store();
     let app = api::router(state.with_analysis(store.clone()));
-    let query = "symbol=XAUUSDT&interval=1m&plan=RSI";
+    let query = "symbol=XAUUSD&interval=1m&plan=RSI";
 
     let (status, projection) =
         json_response(app.clone(), &format!("/api/v1/analysis/latest?{query}")).await;
@@ -540,7 +540,7 @@ async fn rsi_market_metrics_return_all_timeframes() {
     let (state, _, _) = state_with_candles(16, rows);
     let app = api::router(state);
 
-    let (status, body) = json_response(app, "/api/v1/market-metrics/rsi?symbol=XAUUSDT").await;
+    let (status, body) = json_response(app, "/api/v1/market-metrics/rsi?symbol=XAUUSD").await;
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body.as_array().unwrap().len(), 7);
@@ -554,10 +554,10 @@ async fn range_forecast_without_a_model_says_so_instead_of_failing() {
     let app = api::router(state);
 
     let (status, body) =
-        json_response(app, "/api/v1/market-metrics/range-forecast?symbol=XAUUSDT").await;
+        json_response(app, "/api/v1/market-metrics/range-forecast?symbol=XAUUSD").await;
 
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["symbol"], "XAUUSDT");
+    assert_eq!(body["symbol"], "XAUUSD");
     assert_eq!(body["horizonBars"], 24);
     assert_eq!(body["range"], Value::Null);
     assert_eq!(body["reason"], "range forecast model is not configured");
@@ -574,7 +574,7 @@ async fn support_resistance_endpoint_uses_wide_default_lookback_and_validates_qu
 
     let (status, body) = json_response(
         app.clone(),
-        "/api/v1/support-resistance?symbol=XAUUSDT&interval=1m",
+        "/api/v1/support-resistance?symbol=XAUUSD&interval=1m",
     )
     .await;
 
@@ -584,7 +584,7 @@ async fn support_resistance_endpoint_uses_wide_default_lookback_and_validates_qu
 
     let (status, body) = json_response(
         app,
-        "/api/v1/support-resistance?symbol=XAUUSDT&interval=1m&lookback=99",
+        "/api/v1/support-resistance?symbol=XAUUSD&interval=1m&lookback=99",
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -599,7 +599,7 @@ async fn market_stream_starts_with_snapshot_and_lag_emits_resync() {
     let response = app
         .oneshot(
             Request::builder()
-                .uri("/api/v1/market-stream?symbol=XAUUSDT&interval=1m")
+                .uri("/api/v1/market-stream?symbol=XAUUSD&interval=1m")
                 .body(Body::empty())
                 .unwrap(),
         )

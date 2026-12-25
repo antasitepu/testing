@@ -17,7 +17,7 @@ fn utc(year: i32, month: u32, day: u32, hour: u32, minute: u32) -> i64 {
 /// An hourly candle; prices in cents.
 fn hour_candle(open_time: i64, open: i64, high: i64, low: i64, close: i64) -> Candle {
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         Timeframe::H1,
         open_time,
         open_time + HOUR - 1,
@@ -41,7 +41,7 @@ fn model() -> RangeModel {
     RangeModel {
         vol_version: "vol-v1".to_owned(),
         model: "HAR_RANGE_SEASONAL".to_owned(),
-        symbol: "XAUUSDT".to_owned(),
+        symbol: "XAUUSD".to_owned(),
         timeframe: "1h".to_owned(),
         horizon_bars: HORIZON_BARS,
         coefficients: vec![1.1, 0.5, 0.3, 0.1, 1.0],

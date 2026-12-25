@@ -146,161 +146,6 @@ fn print_volatility(
             println!("VOL_EVENTS,{value}");
         }
     }
-    // vol-v3 on XAUUSDT: the fit on every origin before the vault, frozen for the
-    // vault check. No window is scored, so no XAUUSDT event statistic is printed.
-    if std::env::var("GOLD_BASELINE_VOL_EVENTS_FIT").as_deref() == Ok("1") {
-        let (calendar_version, events) = load_macro_events();
-        let (seasonal, coefficients) = volatility::event_fit_before_vault(
-            candles,
-            &atr,
-            &ready_at_close,
-            windows,
-            timeframe,
-            &events,
-        )
-        .expect("vol-v3 fit")
-        .expect("vol-v3 fit is solvable");
-        let mut value = identity.clone();
-        value["volVersion"] = json!("vol-v3");
-        value["calendarVersion"] = json!(calendar_version);
-        value["coefficients"] = json!(coefficients);
-        value["seasonalCoefficients"] = json!(seasonal.coefficients);
-        value["profile"] = json!(seasonal.profile);
-        value["origins"] = json!(seasonal.origins);
-        println!("VOL_EVENTS_FIT,{value}");
-    }
-    // vol-v2: band quantiles and the refit candidate; no vault candle is a target.
-    if std::env::var("GOLD_BASELINE_VOL_BAND").as_deref() == Ok("1") {
-        let band = volatility::band_report(candles, &atr, &ready_at_close, windows, timeframe)
-            .expect("vol-v2 band")
-            .expect("vol-v2 band fits");
-        for (fit, quantiles) in [
-            (&band.live_fit, &band.live_band),
-            (&band.refit, &band.refit_band),
-        ] {
-            let mut value = identity.clone();
-            value["volVersion"] = json!("vol-v2");
-            value["model"] = json!("HAR_RANGE_SEASONAL");
-            value["band"] = serde_json::to_value(quantiles).expect("band");
-            value["coefficients"] = json!(fit.coefficients);
-            println!("VOL_BAND,{value}");
-        }
-        let mut refit = identity.clone();
-        refit["volVersion"] = json!("vol-v2");
-        refit["model"] = json!("HAR_RANGE_SEASONAL");
-        refit["fit"] = serde_json::to_value(&band.refit).expect("refit");
-        println!("VOL_REFIT,{refit}");
-    }
-}
-
-/// True on GitHub Actions or any CI runner: the vault never enters CI.
-fn running_in_ci(env: impl Fn(&str) -> Option<String>) -> bool {
-    ["CI", "GITHUB_ACTIONS"]
-        .iter()
-        .any(|key| env(key).is_some_and(|value| !value.is_empty() && value != "false"))
-}
-
-/// A frozen range model from the private `research/models`, read at run time so
-/// public builds need no private file.
-fn load_range_model(variable: &str, file: &str) -> volatility::RangeModel {
-    let path = std::env::var(variable)
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../research/models")
-                .join(file)
-        });
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-    serde_json::from_str(&text).expect("range model JSON")
-}
-
-/// The vol-v2 vault check (Parts 1-3): residuals of the live model and of the
-/// refit candidate, exactly as frozen, on every eligible vault origin.
-fn print_vault_check(
-    symbol: &str,
-    history: &History,
-    cutoff: i64,
-    max_bars: usize,
-    vault_start: i64,
-) {
-    let timeframe = Timeframe::M15;
-    let candles = &history.candles;
-    // Counted before anything is scored; a count-only run stops here.
-    let trading_days = volatility::vault_trading_days(candles, vault_start, cutoff);
-    if std::env::var("GOLD_VAULT_COUNT_ONLY").as_deref() == Ok("1") {
-        println!(
-            "VOL_VAULT_DAYS,{}",
-            json!({ "symbol": symbol, "vaultStart": vault_start, "cutoff": cutoff, "tradingDays": trading_days })
-        );
-        return;
-    }
-    let start = candles.len().saturating_sub(max_bars);
-    let ready_at_close = research_readiness(history, timeframe, start);
-    let atr = analysis_core::calculate_atr(candles, volatility::ATR_PERIOD)
-        .expect("vault ATR")
-        .values;
-    let origins = volatility::collect_origins(
-        candles,
-        &atr,
-        &ready_at_close,
-        &volatility::vault_windows(vault_start),
-        timeframe,
-    )
-    .expect("vault origins")
-    .origins;
-    for (name, variable, file) in [
-        (
-            "live",
-            "GOLD_VAULT_LIVE_MODEL",
-            "range-forecast-xauusdt-15m-vol-v1.json",
-        ),
-        (
-            "refit",
-            "GOLD_VAULT_REFIT_MODEL",
-            "range-forecast-xauusdt-15m-vol-v1-refit-candidate.json",
-        ),
-    ] {
-        let model = load_range_model(variable, file);
-        assert_eq!(model.validated_timeframe(), Ok(timeframe), "{file}");
-        let scores = volatility::vault_scores(candles, &origins, &model, timeframe);
-        let mut value = serde_json::to_value(&scores).expect("vault scores");
-        value["symbol"] = json!(symbol);
-        value["timeframe"] = json!(timeframe.as_str());
-        value["model"] = json!(name);
-        value["modelFile"] = json!(file);
-        value["vaultStart"] = json!(vault_start);
-        value["cutoff"] = json!(cutoff);
-        value["tradingDays"] = json!(trading_days);
-        println!("VOL_VAULT,{value}");
-    }
-    // vol-v3 on the same vault: the frozen candidate against its seasonal baseline.
-    let file = "range-forecast-xauusdt-15m-vol-v3-candidate.json";
-    let path = std::env::var("GOLD_VAULT_EVENTS_MODEL")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../research/models")
-                .join(file)
-        });
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("read {}: {error}", path.display()));
-    let model: volatility::EventModel = serde_json::from_str(&text).expect("vol-v3 model JSON");
-    let (calendar_version, events) = load_macro_events();
-    assert_eq!(
-        model.calendar_version, calendar_version,
-        "calendar changed since the fit"
-    );
-    let scores = volatility::vault_event_scores(candles, &origins, &model, &events, timeframe);
-    let mut value = serde_json::to_value(&scores).expect("vault event scores");
-    value["symbol"] = json!(symbol);
-    value["timeframe"] = json!(timeframe.as_str());
-    value["model"] = json!("events");
-    value["modelFile"] = json!(file);
-    value["vaultStart"] = json!(vault_start);
-    value["cutoff"] = json!(cutoff);
-    value["tradingDays"] = json!(trading_days);
-    println!("VOL_VAULT_EVENTS,{value}");
 }
 
 /// `config/macro-events.json`, read at run time: its version and sorted events.
@@ -389,7 +234,6 @@ fn print_hypothesis_edge(
 /// Research windows per dataset; each symbol has its own fixed calendar.
 fn research_windows_config(symbol: &str) -> &'static str {
     match symbol {
-        "XAUUSDT" => include_str!("../../../../config/research-windows.json"),
         "PAXGUSDT" => include_str!("../../../../config/research-windows-paxg.json"),
         "XAUUSD" => include_str!("../../../../config/research-windows-xauusd.json"),
         other => panic!("no research windows for {other}"),
@@ -576,35 +420,6 @@ async fn print_runtime_baseline_from_database() {
             "databaseWrites": false,
         })
     );
-
-    // The vol-v2 vault check: once, on the laptop, never in CI.
-    if std::env::var("GOLD_BASELINE_VOL_VAULT").as_deref() == Ok("1") {
-        assert!(
-            !running_in_ci(|key| std::env::var(key).ok()),
-            "the vault check runs on the laptop only, never in CI"
-        );
-        assert_eq!(
-            symbol.as_str(),
-            "XAUUSDT",
-            "the vault check is for the live XAUUSDT model"
-        );
-        assert!(
-            evaluated_timeframes == [Timeframe::M15],
-            "the live range model is 15m"
-        );
-        let dates: ResearchWindowDates =
-            serde_json::from_str(research_windows_config("XAUUSDT")).expect("XAUUSDT windows");
-        let windows = ResearchWindows::from_dates(&dates).expect("valid research windows");
-        print_vault_check(
-            symbol.as_str(),
-            &histories[&Timeframe::M15],
-            cutoff,
-            max_bars,
-            windows.vault_start,
-        );
-        pool.close().await;
-        return;
-    }
 
     // The range forecast benchmark (vol-v1) replaces the plan replay.
     if std::env::var("GOLD_BASELINE_VOLATILITY").as_deref() == Ok("1") {
@@ -864,7 +679,7 @@ async fn print_runtime_baseline_from_database() {
 
 #[test]
 fn fact_window_counts_raw_candles_before_session_filtering() {
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
     let raw_opens: Vec<_> = (0..1200).map(|i| i * 60_000).collect();
     let candles = raw_opens
         .iter()
@@ -896,7 +711,7 @@ fn fact_window_counts_raw_candles_before_session_filtering() {
 
 #[test]
 fn edge_atr_at_the_signal_bar_ignores_the_entry_bar() {
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
     let candle = |index: i64, high: i64, low: i64, close: i64| {
         Candle::new(
             symbol.clone(),
@@ -952,25 +767,6 @@ fn exness_xauusd_windows_cover_the_released_dataset() {
     assert!(windows.train_start < windows.validation_start);
     assert!(windows.validation_start < windows.test_start);
     assert!(windows.test_start < windows.vault_start);
-}
-
-#[test]
-fn the_vault_check_refuses_ci_runners() {
-    let env = |pairs: &'static [(&'static str, &'static str)]| {
-        move |key: &str| {
-            pairs
-                .iter()
-                .find(|(name, _)| *name == key)
-                .map(|(_, value)| (*value).to_owned())
-        }
-    };
-    assert!(running_in_ci(env(&[("GITHUB_ACTIONS", "true")])));
-    assert!(running_in_ci(env(&[("CI", "1")])));
-    assert!(!running_in_ci(env(&[])));
-    assert!(!running_in_ci(env(&[
-        ("CI", "false"),
-        ("GITHUB_ACTIONS", "")
-    ])));
 }
 
 #[test]

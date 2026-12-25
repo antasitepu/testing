@@ -14,7 +14,7 @@ fn all_supported_timeframes_round_trip() {
 }
 
 #[test]
-fn timeframe_durations_match_binance_boundaries() {
+fn timeframe_durations_match_utc_boundaries() {
     assert_eq!(Timeframe::M1.duration_ms(), 60_000);
     assert_eq!(Timeframe::M5.duration_ms(), 300_000);
     assert_eq!(Timeframe::M15.duration_ms(), 900_000);
@@ -27,15 +27,15 @@ fn timeframe_durations_match_binance_boundaries() {
 #[test]
 fn symbol_requires_uppercase_ascii_letters_or_digits() {
     assert_eq!(Symbol::new(""), Err(SymbolError::Empty));
-    assert_eq!(Symbol::new("xauusdt"), Err(SymbolError::InvalidCharacter));
+    assert_eq!(Symbol::new("xauusd"), Err(SymbolError::InvalidCharacter));
     assert_eq!(Symbol::new("XAU-USDT"), Err(SymbolError::InvalidCharacter));
-    assert_eq!(Symbol::new("XAUUSDT").unwrap().as_str(), "XAUUSDT");
+    assert_eq!(Symbol::new("XAUUSD").unwrap().as_str(), "XAUUSD");
 }
 
 #[test]
 fn candle_rejects_high_below_body() {
     let result = Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         Timeframe::M1,
         1_000,
         60_999,
@@ -49,7 +49,7 @@ fn candle_rejects_high_below_body() {
 
 #[test]
 fn candle_rejects_invalid_time_low_and_non_positive_prices() {
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
     let valid = (
         Decimal::new(410000, 2),
         Decimal::new(410100, 2),
@@ -113,7 +113,7 @@ fn session_rejects_empty_market_and_invalid_range() {
 
 #[test]
 fn market_requires_positive_tick_and_non_negative_onboard_time() {
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
     assert_eq!(
         Market::new(
             symbol.clone(),
@@ -140,7 +140,7 @@ fn market_requires_positive_tick_and_non_negative_onboard_time() {
 
 #[test]
 fn aggregate_trade_requires_consistent_identity_and_positive_price() {
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
     assert_eq!(
         AggregateTrade::new(
             symbol.clone(),

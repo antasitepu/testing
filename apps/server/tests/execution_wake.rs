@@ -236,7 +236,7 @@ struct FakeWorkStore {
 fn work_item(canonical_close_time: i64) -> AnalysisWorkItem {
     AnalysisWorkItem {
         work_id: Uuid::now_v7(),
-        symbol: Symbol::new("XAUUSDT").unwrap(),
+        symbol: Symbol::new("XAUUSD").unwrap(),
         timeframe: Timeframe::M1,
         canonical_close_time,
         release_id: Uuid::now_v7(),
@@ -353,7 +353,7 @@ fn new_monitoring_event(event_type: &str) -> NewMonitoringEvent {
         event_type: event_type.to_owned(),
         entity_type: "signal".to_owned(),
         entity_id: Some(Uuid::now_v7()),
-        payload: json!({"symbol": "XAUUSDT"}),
+        payload: json!({"symbol": "XAUUSD"}),
     }
 }
 
@@ -363,7 +363,7 @@ fn analysis_monitoring_event(event_type: &str) -> AnalysisMonitoringEvent {
         event_type: event_type.to_owned(),
         entity_type: "signal".to_owned(),
         entity_id: Some(Uuid::now_v7()),
-        payload: json!({"symbol": "XAUUSDT"}),
+        payload: json!({"symbol": "XAUUSD"}),
     }
 }
 
@@ -374,7 +374,7 @@ fn domain_monitoring_event(event_type: &str) -> DomainMonitoringEvent {
         event_type: event_type.to_owned(),
         entity_type: "signal".to_owned(),
         entity_id: Some(Uuid::now_v7()),
-        payload: json!({"symbol": "XAUUSDT"}),
+        payload: json!({"symbol": "XAUUSD"}),
         created_at: 1_782_195_600_000,
     }
 }
@@ -382,7 +382,7 @@ fn domain_monitoring_event(event_type: &str) -> DomainMonitoringEvent {
 fn tracker_state() -> TrackerState {
     TrackerState {
         signal_id: Uuid::now_v7(),
-        symbol: Symbol::new("XAUUSDT").unwrap(),
+        symbol: Symbol::new("XAUUSD").unwrap(),
         state: json!({"setupState": "ENTRY_AVAILABLE", "tradeState": "NOT_ENTERED"}),
         tracking_health: TrackingHealth::Live,
     }

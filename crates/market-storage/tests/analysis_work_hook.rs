@@ -30,7 +30,7 @@ async fn test_pool() -> PgPool {
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -40,7 +40,7 @@ async fn test_pool() -> PgPool {
 
 fn candle(open_time: i64) -> Candle {
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         Timeframe::M1,
         open_time,
         open_time + Timeframe::M1.duration_ms() - 1,
@@ -55,7 +55,7 @@ fn candle(open_time: i64) -> Candle {
 async fn configure_runtime(pool: &PgPool, release_id: Uuid, active: bool) {
     sqlx::query(
         "INSERT INTO configuration_releases \
-         (release_id, symbol, mode, lifecycle) VALUES ($1, 'XAUUSDT', 'RESEARCH', 'ACTIVE')",
+         (release_id, symbol, mode, lifecycle) VALUES ($1, 'XAUUSD', 'RESEARCH', 'ACTIVE')",
     )
     .bind(release_id)
     .execute(pool)
@@ -63,7 +63,7 @@ async fn configure_runtime(pool: &PgPool, release_id: Uuid, active: bool) {
     .unwrap();
     sqlx::query(
         "INSERT INTO analysis_runtime_state \
-         (symbol, live_analysis_start_at, active_release_id) VALUES ('XAUUSDT', 100000, $1)",
+         (symbol, live_analysis_start_at, active_release_id) VALUES ('XAUUSD', 100000, $1)",
     )
     .bind(active.then_some(release_id))
     .execute(pool)
@@ -143,7 +143,7 @@ async fn operational_candles_create_exactly_one_eligible_work_item() {
     assert_eq!(candle_count, 5);
 
     sqlx::query(
-        "UPDATE analysis_runtime_state SET active_release_id = NULL WHERE symbol = 'XAUUSDT'",
+        "UPDATE analysis_runtime_state SET active_release_id = NULL WHERE symbol = 'XAUUSD'",
     )
     .execute(&pool)
     .await
@@ -187,7 +187,7 @@ async fn catch_up_page_persists_candles_work_and_checkpoint_together() {
         .persist_closed_page_with_checkpoint(
             &writes,
             &StorageCheckpoint {
-                symbol: Symbol::new("XAUUSDT").unwrap(),
+                symbol: Symbol::new("XAUUSD").unwrap(),
                 timeframe: Timeframe::M1,
                 oldest_synced_time: 0,
                 latest_synced_time: 120_000,
@@ -211,7 +211,7 @@ async fn catch_up_page_persists_candles_work_and_checkpoint_together() {
         .unwrap();
     assert_eq!(candle_count, 3);
     let latest: i64 = sqlx::query_scalar(
-        "SELECT latest_synced_time FROM sync_states WHERE symbol = 'XAUUSDT' AND interval = '1m'",
+        "SELECT latest_synced_time FROM sync_states WHERE symbol = 'XAUUSD' AND interval = '1m'",
     )
     .fetch_one(&pool)
     .await

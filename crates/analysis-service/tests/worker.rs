@@ -23,7 +23,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn work_with_source(release_id: Uuid, source: WorkSource) -> AnalysisWorkItem {

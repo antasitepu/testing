@@ -95,7 +95,7 @@ fn zone() -> PriceZone {
 
 fn trade(id: i64, price: i64, trade_time: i64) -> AggregateTrade {
     AggregateTrade::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         id,
         id,
         id,

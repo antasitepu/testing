@@ -304,7 +304,7 @@ fn display_model(profile: Vec<f64>) -> RangeModel {
     RangeModel {
         vol_version: "vol-v1".to_owned(),
         model: "HAR_RANGE_SEASONAL".to_owned(),
-        symbol: "XAUUSDT".to_owned(),
+        symbol: "XAUUSD".to_owned(),
         timeframe: "1h".to_owned(),
         horizon_bars: HORIZON_BARS,
         coefficients: vec![1.1, 0.5, 0.3, 0.1, 1.0],
@@ -520,7 +520,7 @@ fn vault_scoring_uses_only_vault_origins_and_the_frozen_model_as_is() {
     let model = RangeModel {
         vol_version: "vol-v1".to_owned(),
         model: "HAR_RANGE_SEASONAL".to_owned(),
-        symbol: "XAUUSDT".to_owned(),
+        symbol: "XAUUSD".to_owned(),
         timeframe: "15m".to_owned(),
         horizon_bars: HORIZON_BARS,
         coefficients: fit.coefficients.clone(),
@@ -799,7 +799,7 @@ fn the_pre_vault_event_fit_shares_its_seasonal_part_with_the_vol_v2_refit() {
     // Scored on the last stretch as if it were the vault, exactly as frozen.
     let model = EventModel {
         vol_version: "vol-v3".to_owned(),
-        symbol: "XAUUSDT".to_owned(),
+        symbol: "XAUUSD".to_owned(),
         timeframe: "15m".to_owned(),
         horizon_bars: HORIZON_BARS,
         calendar_version: "test".to_owned(),

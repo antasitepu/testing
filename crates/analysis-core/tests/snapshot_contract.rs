@@ -10,7 +10,7 @@ use rust_decimal::Decimal;
 use serde_json::json;
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn fact(timeframe: Timeframe, ordinal: u32, value: i64) -> ConfirmedFact<serde_json::Value> {

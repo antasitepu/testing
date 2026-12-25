@@ -52,7 +52,7 @@ async fn test_pool() -> (PgPool, OwnedMutexGuard<()>) {
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -61,7 +61,7 @@ async fn test_pool() -> (PgPool, OwnedMutexGuard<()>) {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn signal(signal_id: Uuid, release_id: Uuid) -> SignalDefinition {
@@ -104,7 +104,7 @@ async fn seed_signal_definition(pool: &PgPool, definition: SignalDefinition) {
         "INSERT INTO signals \
          (signal_id, symbol, plan, interval, definition, evidence, release_id, \
           algorithm_version, parameter_version, created_at) \
-         VALUES ($1, 'XAUUSDT', 'ICT', '1m', $2, '[]', $3, 'ict-v1', 'ict-1m-v1', NOW())",
+         VALUES ($1, 'XAUUSD', 'ICT', '1m', $2, '[]', $3, 'ict-v1', 'ict-1m-v1', NOW())",
     )
     .bind(definition.signal_id)
     .bind(serde_json::to_value(&definition).unwrap())
@@ -159,7 +159,7 @@ async fn seed_history_trade_record(
 
 fn virtual_trade_history_query(cursor: Option<i64>, limit: u32) -> VirtualTradeHistoryQuery {
     VirtualTradeHistoryQuery {
-        symbol: Some("XAUUSDT".to_owned()),
+        symbol: Some("XAUUSD".to_owned()),
         plan: None,
         timeframe: None,
         direction: None,
@@ -693,7 +693,7 @@ async fn runner_trade_round_trips_through_tracker_history_and_monitoring() {
 
     let page = history
         .history(VirtualTradeHistoryQuery {
-            symbol: Some("XAUUSDT".to_owned()),
+            symbol: Some("XAUUSD".to_owned()),
             plan: None,
             timeframe: None,
             direction: None,
@@ -1225,7 +1225,7 @@ async fn legacy_trade_rows_load_runner_defaults_without_backfill_behavior() {
           actual_entry_time, actual_entry_price, primary_target, reference_levels, \
           initial_stop, active_stop, release_id, algorithm_version, parameter_version, \
           execution_model, ambiguity) \
-         VALUES ($1, $2, 'XAUUSDT', 'ICT', '1m', 'BUY', 'OPEN', $3, 4100, 4120, \
+         VALUES ($1, $2, 'XAUUSD', 'ICT', '1m', 'BUY', 'OPEN', $3, 4100, 4120, \
                  '[]', 4090, 4090, $4, 'ict-v1', 'ict-1m-v1', 'LIVE_TRADE', 'NONE')",
     )
     .bind(virtual_trade_id)
@@ -1274,7 +1274,7 @@ async fn legacy_trade_rows_load_runner_defaults_without_backfill_behavior() {
     let history = VirtualTradeRepository::new(pool.clone());
     let page = history
         .history(VirtualTradeHistoryQuery {
-            symbol: Some("XAUUSDT".to_owned()),
+            symbol: Some("XAUUSD".to_owned()),
             plan: None,
             timeframe: None,
             direction: None,
@@ -1305,7 +1305,7 @@ async fn monitoring_snapshot_rejects_malformed_referenced_signal() {
         "INSERT INTO signals \
          (signal_id, symbol, plan, interval, definition, evidence, release_id, \
           algorithm_version, parameter_version, created_at) \
-         VALUES ($1, 'XAUUSDT', 'ICT', '1m', '{}'::jsonb, '[]', $2, \
+         VALUES ($1, 'XAUUSD', 'ICT', '1m', '{}'::jsonb, '[]', $2, \
                  'ict-v1', 'ict-1m-v1', NOW())",
     )
     .bind(signal_id)
@@ -1424,7 +1424,7 @@ async fn scalping_audit_repository_persists_snapshots_for_later_review() {
 
     let first = repository
         .create(NewScalpingAuditSnapshot {
-            symbol: "XAUUSDT".to_owned(),
+            symbol: "XAUUSD".to_owned(),
             mode: "SCALPING".to_owned(),
             timeframes: vec!["1m".to_owned(), "5m".to_owned(), "15m".to_owned()],
             report: json!({"lockedProfiles": 18, "totalProfiles": 18}),
@@ -1435,7 +1435,7 @@ async fn scalping_audit_repository_persists_snapshots_for_later_review() {
         .unwrap();
     let second = repository
         .create(NewScalpingAuditSnapshot {
-            symbol: "XAUUSDT".to_owned(),
+            symbol: "XAUUSD".to_owned(),
             mode: "SCALPING".to_owned(),
             timeframes: vec!["1m".to_owned(), "5m".to_owned(), "15m".to_owned()],
             report: json!({"lockedProfiles": 18, "totalProfiles": 18}),
@@ -1447,7 +1447,7 @@ async fn scalping_audit_repository_persists_snapshots_for_later_review() {
 
     let page = repository
         .list(execution_service::ScalpingAuditSnapshotQuery {
-            symbol: Some("XAUUSDT".to_owned()),
+            symbol: Some("XAUUSD".to_owned()),
             cursor: None,
             limit: 1,
         })
@@ -1463,7 +1463,7 @@ async fn scalping_audit_repository_persists_snapshots_for_later_review() {
 
     let last_page = repository
         .list(execution_service::ScalpingAuditSnapshotQuery {
-            symbol: Some("XAUUSDT".to_owned()),
+            symbol: Some("XAUUSD".to_owned()),
             cursor: page.next_cursor,
             limit: 10,
         })
@@ -1483,7 +1483,7 @@ async fn scalping_audit_pages_do_not_skip_snapshots_sharing_a_timestamp() {
         sqlx::query(
             "INSERT INTO scalping_audit_snapshots \
              (snapshot_id, symbol, mode, timeframes, report, journal, audit, created_at) \
-             VALUES ($1, 'XAUUSDT', 'SCALPING', ARRAY['1m'], '{}', '{}', '{}', \
+             VALUES ($1, 'XAUUSD', 'SCALPING', ARRAY['1m'], '{}', '{}', '{}', \
                      '2026-10-31T00:00:00.123456Z')",
         )
         .bind(Uuid::now_v7())
@@ -1497,7 +1497,7 @@ async fn scalping_audit_pages_do_not_skip_snapshots_sharing_a_timestamp() {
     loop {
         let page = repository
             .list(execution_service::ScalpingAuditSnapshotQuery {
-                symbol: Some("XAUUSDT".to_owned()),
+                symbol: Some("XAUUSD".to_owned()),
                 cursor,
                 limit: 1,
             })
@@ -1537,7 +1537,7 @@ async fn monitoring_snapshot_includes_active_signal_recommendations_for_overlay(
     seed_signal_definition(&pool, definition).await;
     sqlx::query(
         "INSERT INTO tracker_states (signal_id, symbol, state, tracking_health) \
-         VALUES ($1, 'XAUUSDT', $2, 'LIVE')",
+         VALUES ($1, 'XAUUSD', $2, 'LIVE')",
     )
     .bind(signal_id)
     .bind(json!({
@@ -1589,7 +1589,7 @@ async fn monitoring_snapshot_includes_active_plan_runtime_summaries() {
     sqlx::query(
         "INSERT INTO configuration_releases \
          (release_id, symbol, mode, lifecycle, validation_summary, activated_at) \
-         VALUES ($1, 'XAUUSDT', 'PAPER_ACTIVE', 'ACTIVE', '{}', NOW())",
+         VALUES ($1, 'XAUUSD', 'PAPER_ACTIVE', 'ACTIVE', '{}', NOW())",
     )
     .bind(release_id)
     .execute(&pool)
@@ -1598,7 +1598,7 @@ async fn monitoring_snapshot_includes_active_plan_runtime_summaries() {
     sqlx::query(
         "INSERT INTO plan_runtime_states \
          (symbol, plan, interval, release_id, state, last_evaluated_close_time) \
-         VALUES ('XAUUSDT', 'RSI', '5m', $1, $2, $3)",
+         VALUES ('XAUUSD', 'RSI', '5m', $1, $2, $3)",
     )
     .bind(release_id)
     .bind(json!({
@@ -1618,7 +1618,7 @@ async fn monitoring_snapshot_includes_active_plan_runtime_summaries() {
 
     assert_eq!(snapshot.summaries.len(), 1);
     let summary = &snapshot.summaries[0];
-    assert_eq!(summary["symbol"], "XAUUSDT");
+    assert_eq!(summary["symbol"], "XAUUSD");
     assert_eq!(summary["plan"], "RSI");
     assert_eq!(summary["timeframe"], "5m");
     assert_eq!(summary["readiness"], "READY");
@@ -1640,7 +1640,7 @@ async fn monitoring_snapshot_hides_stale_plan_summary_active_signal() {
     sqlx::query(
         "INSERT INTO configuration_releases \
          (release_id, symbol, mode, lifecycle, validation_summary, activated_at) \
-         VALUES ($1, 'XAUUSDT', 'PAPER_ACTIVE', 'ACTIVE', '{}', NOW())",
+         VALUES ($1, 'XAUUSD', 'PAPER_ACTIVE', 'ACTIVE', '{}', NOW())",
     )
     .bind(release_id)
     .execute(&pool)
@@ -1648,7 +1648,7 @@ async fn monitoring_snapshot_hides_stale_plan_summary_active_signal() {
     .unwrap();
     sqlx::query(
         "INSERT INTO tracker_states (signal_id, symbol, state, tracking_health) \
-         VALUES ($1, 'XAUUSDT', $2, 'LIVE')",
+         VALUES ($1, 'XAUUSD', $2, 'LIVE')",
     )
     .bind(signal_id)
     .bind(json!({
@@ -1662,7 +1662,7 @@ async fn monitoring_snapshot_hides_stale_plan_summary_active_signal() {
     sqlx::query(
         "INSERT INTO plan_runtime_states \
          (symbol, plan, interval, release_id, state, last_evaluated_close_time) \
-         VALUES ('XAUUSDT', 'ICT', '1m', $1, $2, $3)",
+         VALUES ('XAUUSD', 'ICT', '1m', $1, $2, $3)",
     )
     .bind(release_id)
     .bind(json!({

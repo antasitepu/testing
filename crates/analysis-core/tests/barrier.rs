@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 const BOUNDARY: i64 = 1_782_220_000_000;
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn profiles() -> HashMap<PlanProfileKey, BTreeSet<Timeframe>> {

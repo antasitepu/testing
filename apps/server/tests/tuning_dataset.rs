@@ -60,7 +60,7 @@ async fn filters_sessions_before_limit_and_produces_stable_identity() {
     assert_eq!(
         dataset_audit_line(&first.audit),
         format!(
-            "DATASET,XAUUSDT,1m,60000,239999,2,1,0,commodity-session-policy-v1,commodity-overrides-v1,{}",
+            "DATASET,XAUUSD,1m,60000,239999,2,1,0,commodity-session-policy-v1,commodity-overrides-v1,{}",
             first.audit.dataset_hash
         )
     );
@@ -120,7 +120,7 @@ async fn test_pool() -> (sqlx::PgPool, Symbol, OwnedMutexGuard<()>) {
         .execute(&pool)
         .await
         .unwrap();
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
     MarketRepository::new(pool.clone())
         .upsert(
             &Market::new(
@@ -149,7 +149,7 @@ fn session(status: SessionStatus, start_time: i64, end_time: i64) -> SessionReco
 
 fn candle(open_time: i64, close: i64) -> Candle {
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         Timeframe::M1,
         open_time,
         open_time + 59_999,

@@ -85,7 +85,7 @@ async fn virtual_trade_history_supports_filters_and_cursor_pagination() {
 
     let (status, body) = json_response(
         app,
-        "/api/v1/virtual-trades?symbol=XAUUSDT&plan=ICT&interval=1m&direction=BUY&exitReason=target%20touched&from=60000&to=120000&cursor=180000&limit=25",
+        "/api/v1/virtual-trades?symbol=XAUUSD&plan=ICT&interval=1m&direction=BUY&exitReason=target%20touched&from=60000&to=120000&cursor=180000&limit=25",
     )
     .await;
 
@@ -166,7 +166,7 @@ impl MarketStore for EmptyMarkets {
     async fn load_market(&self, _symbol: &Symbol) -> Result<Option<Market>, ServiceError> {
         Ok(Some(
             Market::new(
-                Symbol::new("XAUUSDT").unwrap(),
+                Symbol::new("XAUUSD").unwrap(),
                 true,
                 MarketStatus::Trading,
                 Decimal::new(1, 2),

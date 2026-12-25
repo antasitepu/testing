@@ -41,11 +41,11 @@ fn profit_protection_parameters_default_and_validate() {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn version() -> VersionIdentity {
-    VersionIdentity::new(Uuid::from_u128(1), "analysis-v1", "xauusdt-ict-1m-v1").unwrap()
+    VersionIdentity::new(Uuid::from_u128(1), "analysis-v1", "xauusd-ict-1m-v1").unwrap()
 }
 
 fn rsi_parameters_with_confirmation_bars(value: i32) -> RsiPlanParameters {
@@ -96,7 +96,7 @@ fn execution_plan_defaults_and_legacy_signal_deserialization_are_compatible() {
 
     let legacy: SignalDefinition = serde_json::from_value(serde_json::json!({
         "signalId": Uuid::from_u128(10),
-        "symbol": "XAUUSDT",
+        "symbol": "XAUUSD",
         "plan": "RSI",
         "targetTimeframe": "1m",
         "evaluatedAt": 1_000,
@@ -129,7 +129,7 @@ fn execution_plan_defaults_and_legacy_signal_deserialization_are_compatible() {
 fn legacy_materialized_profile_defaults_position_management_and_uses_camel_case_wire_name() {
     let profile: analysis_domain::MaterializedProfile = serde_json::from_value(serde_json::json!({
         "key": {
-            "symbol": "XAUUSDT",
+            "symbol": "XAUUSD",
             "plan": "RSI",
             "targetTimeframe": "1m"
         },
@@ -421,7 +421,7 @@ fn sell_execution_plan_covers_directional_bounds_and_tp1_edge() {
 fn signal_with_execution_plan() -> SignalDefinition {
     serde_json::from_value(serde_json::json!({
         "signalId": Uuid::from_u128(20),
-        "symbol": "XAUUSDT",
+        "symbol": "XAUUSD",
         "plan": "RSI",
         "targetTimeframe": "1m",
         "evaluatedAt": 1_000,
@@ -590,7 +590,7 @@ fn evaluation_identity_covers_all_deduplication_dimensions() {
         target_timeframe: Timeframe::H1,
         release_id: Uuid::from_u128(5),
         algorithm_version: "mean-reversion-v1".to_owned(),
-        parameter_version: "xauusdt-mean-reversion-1h-v2".to_owned(),
+        parameter_version: "xauusd-mean-reversion-1h-v2".to_owned(),
         evaluated_closed_candle_time: 1_782_190_800_000,
     };
     assert!(identity.validate().is_ok());

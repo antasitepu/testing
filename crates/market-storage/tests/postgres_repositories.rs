@@ -34,7 +34,7 @@ async fn test_pool() -> PgPool {
 
 fn market() -> Market {
     Market::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         true,
         MarketStatus::Trading,
         Decimal::new(1, 2),
@@ -46,7 +46,7 @@ fn market() -> Market {
 
 fn candle(open_time: i64, close: Decimal) -> Candle {
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         Timeframe::M1,
         open_time,
         open_time + Timeframe::M1.duration_ms() - 1,
@@ -328,7 +328,7 @@ async fn canonical_replace_preserves_outer_tails_without_boundary_overlap() {
 }
 
 #[tokio::test]
-async fn binance_session_upsert_preserves_canonical_non_overlapping_coverage() {
+async fn legacy_session_upsert_preserves_canonical_non_overlapping_coverage() {
     let pool = test_pool().await;
     let repository = SessionRepository::new(pool.clone());
     repository

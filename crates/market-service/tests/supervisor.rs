@@ -223,7 +223,7 @@ impl MarketSource for FakeRest {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn m1_candle(open_time: i64) -> Candle {

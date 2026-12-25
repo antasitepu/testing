@@ -4371,7 +4371,7 @@ fn backtest_trade(sequence: i64, plan: PlanKind, timeframe: Timeframe) -> Backte
         trade_id: uuid::Uuid::from_u128(100_000 + sequence as u128),
         signal_id: uuid::Uuid::from_u128(200_000 + sequence as u128),
         sequence,
-        symbol: Symbol::new("XAUUSDT").expect("symbol"),
+        symbol: Symbol::new("XAUUSD").expect("symbol"),
         plan,
         timeframe,
         direction: Direction::Buy,

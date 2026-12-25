@@ -26,7 +26,7 @@ use uuid::Uuid;
 const CLOSE_TIME: i64 = 59_999;
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn parameters(plan: PlanKind) -> PlanParameters {

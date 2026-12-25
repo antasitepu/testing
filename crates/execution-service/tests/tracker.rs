@@ -1126,7 +1126,7 @@ fn candle(open_time: i64, open: Decimal) -> Candle {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn dec(value: i64) -> Decimal {

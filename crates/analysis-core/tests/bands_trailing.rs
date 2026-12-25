@@ -8,7 +8,7 @@ fn decimal(value: &str) -> Decimal {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn candle(index: usize, high: i64, low: i64, close: i64) -> Candle {

@@ -43,7 +43,7 @@ mod runtime_repair_tests {
         sqlx::query(
             "INSERT INTO markets \
              (symbol, enabled, status, price_tick, onboard_time, session_market) \
-             VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+             VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
         )
         .execute(&pool)
         .await
@@ -52,7 +52,7 @@ mod runtime_repair_tests {
     }
 
     fn test_symbol() -> Symbol {
-        Symbol::new("XAUUSDT").unwrap()
+        Symbol::new("XAUUSD").unwrap()
     }
 
     #[derive(Clone)]
@@ -190,7 +190,7 @@ mod runtime_repair_tests {
         .expect("seed entry event");
         sqlx::query(
             "INSERT INTO tracker_states (signal_id, symbol, state, tracking_health) \
-             VALUES ($1, 'XAUUSDT', $2, 'LIVE')",
+             VALUES ($1, 'XAUUSD', $2, 'LIVE')",
         )
         .bind(signal.signal_id)
         .bind(json!({
@@ -1380,7 +1380,7 @@ mod runtime_repair_tests {
         sqlx::query(
             "INSERT INTO market_event_cursors \
              (symbol, last_processed_agg_trade_id, last_trade_time) \
-             VALUES ('XAUUSDT', 0, 0)",
+             VALUES ('XAUUSD', 0, 0)",
         )
         .execute(&pool)
         .await
@@ -1398,7 +1398,7 @@ mod runtime_repair_tests {
             .unwrap();
 
         let cursor: i64 = sqlx::query_scalar(
-            "SELECT last_processed_agg_trade_id FROM market_event_cursors WHERE symbol = 'XAUUSDT'",
+            "SELECT last_processed_agg_trade_id FROM market_event_cursors WHERE symbol = 'XAUUSD'",
         )
         .fetch_one(&pool)
         .await

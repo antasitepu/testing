@@ -41,7 +41,7 @@ async fn test_pool() -> PgPool {
     sqlx::query(
         "INSERT INTO markets \
          (symbol, enabled, status, price_tick, onboard_time, session_market) \
-         VALUES ('XAUUSDT', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
+         VALUES ('XAUUSD', TRUE, 'TRADING', 0.01, 0, 'COMMODITY')",
     )
     .execute(&pool)
     .await
@@ -50,7 +50,7 @@ async fn test_pool() -> PgPool {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn profile(release_id: Uuid, plan: PlanKind, timeframe: Timeframe) -> MaterializedProfile {
@@ -239,7 +239,7 @@ async fn postgres_contract_preserves_immutability_idempotency_and_atomicity() {
         .unwrap();
     let active_count: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM configuration_releases \
-         WHERE symbol = 'XAUUSDT' AND lifecycle = 'ACTIVE'",
+         WHERE symbol = 'XAUUSD' AND lifecycle = 'ACTIVE'",
     )
     .fetch_one(&pool)
     .await

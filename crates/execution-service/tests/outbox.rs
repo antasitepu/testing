@@ -26,12 +26,12 @@ fn snapshot_contract_is_complete_and_uses_latest_cursor() {
             json!({"virtualTradeId": Uuid::now_v7(), "actualEntryPrice": "4105.00"}),
         ],
         summaries: vec![json!({"plan": "ICT", "state": "OPEN"})],
-        health: BTreeMap::from([("XAUUSDT".to_owned(), TrackingHealth::Live)]),
+        health: BTreeMap::from([("XAUUSD".to_owned(), TrackingHealth::Live)]),
         latest_cursor: 7,
     };
 
     assert_eq!(snapshot.latest_cursor, 7);
-    assert_eq!(snapshot.health["XAUUSDT"], TrackingHealth::Live);
+    assert_eq!(snapshot.health["XAUUSD"], TrackingHealth::Live);
     assert!(snapshot.virtual_trades[0]["actualEntryPrice"].is_string());
 }
 
@@ -287,7 +287,7 @@ fn event(cursor: i64, event_type: &str) -> MonitoringEventEnvelope {
 fn signal_with_htf_context() -> SignalDefinition {
     SignalDefinition {
         signal_id: Uuid::now_v7(),
-        symbol: Symbol::new("XAUUSDT").unwrap(),
+        symbol: Symbol::new("XAUUSD").unwrap(),
         plan: PlanKind::Rsi,
         target_timeframe: Timeframe::M1,
         evaluated_at: 1_782_768_600_000,

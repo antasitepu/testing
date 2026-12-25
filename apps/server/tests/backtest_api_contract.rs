@@ -28,7 +28,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn input(release_id: Uuid) -> BacktestRunInput {

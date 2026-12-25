@@ -25,7 +25,7 @@ fn candles(values: &[[i64; 4]]) -> Vec<Candle> {
         .map(|(index, values)| {
             let open_time = i64::try_from(index).unwrap() * 60_000;
             Candle::new(
-                Symbol::new("XAUUSDT").unwrap(),
+                Symbol::new("XAUUSD").unwrap(),
                 Timeframe::M1,
                 open_time,
                 open_time + 59_999,
@@ -97,7 +97,7 @@ fn structure_breaks_are_ordered_and_future_append_does_not_repaint() {
 
     candles.push(
         Candle::new(
-            Symbol::new("XAUUSDT").unwrap(),
+            Symbol::new("XAUUSD").unwrap(),
             Timeframe::M1,
             540_000,
             599_999,
@@ -156,7 +156,7 @@ fn equal_open_times_are_rejected_instead_of_reordered() {
 
 #[test]
 fn per_candle_atr_displacements_do_not_repaint_when_a_volatile_candle_arrives() {
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
     let minute = Timeframe::M1.duration_ms();
     let bar = |index: i64, body: i64, range: i64| {
         let open = 410_000;

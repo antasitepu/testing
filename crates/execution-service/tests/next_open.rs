@@ -47,7 +47,7 @@ fn waits_before_boundary_and_reconciles_when_canonical_open_is_skipped() {
 }
 
 #[test]
-fn buffered_first_trade_does_not_replace_binance_kline_open_price() {
+fn buffered_first_trade_does_not_replace_kline_open_price() {
     let pending = pending(
         PlanKind::Rsi,
         60_000,
@@ -566,7 +566,7 @@ fn regular_session() -> MarketSession {
 }
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 #[test]

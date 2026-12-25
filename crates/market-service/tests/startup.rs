@@ -445,7 +445,7 @@ async fn first_startup_syncs_all_timeframes_before_ready() {
     );
 
     let outcome = coordinator
-        .initialize(Symbol::new("XAUUSDT").unwrap())
+        .initialize(Symbol::new("XAUUSD").unwrap())
         .await
         .unwrap();
 
@@ -476,7 +476,7 @@ async fn first_startup_syncs_all_timeframes_before_ready() {
             .all(|(_, start, limit)| start.is_none() && *limit == 1_000)
     );
     assert_eq!(
-        hub.snapshot(&Symbol::new("XAUUSDT").unwrap(), Timeframe::M1)
+        hub.snapshot(&Symbol::new("XAUUSD").unwrap(), Timeframe::M1)
             .await
             .status,
         LiveStatus::Ready
@@ -487,7 +487,7 @@ async fn first_startup_syncs_all_timeframes_before_ready() {
 async fn subsequent_sync_starts_after_latest_open_without_duplicates() {
     let source = source(SessionStatus::Regular, None);
     let candles = Arc::new(FakeCandleStore::default());
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
     candles.seed(closed_candle(&symbol, Timeframe::M1, 60_000));
     let sync = RecentSync::new(
         source.clone(),
@@ -523,7 +523,7 @@ async fn one_timeframe_failure_keeps_startup_syncing() {
         )),
         hub.clone(),
     );
-    let symbol = Symbol::new("XAUUSDT").unwrap();
+    let symbol = Symbol::new("XAUUSD").unwrap();
 
     assert!(coordinator.initialize(symbol.clone()).await.is_err());
     assert_eq!(
@@ -551,7 +551,7 @@ async fn no_trading_session_finishes_as_market_closed() {
     );
 
     let outcome = coordinator
-        .initialize(Symbol::new("XAUUSDT").unwrap())
+        .initialize(Symbol::new("XAUUSD").unwrap())
         .await
         .unwrap();
     assert_eq!(outcome.final_status, LiveStatus::MarketClosed);

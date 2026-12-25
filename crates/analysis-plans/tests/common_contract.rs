@@ -16,7 +16,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 fn symbol() -> Symbol {
-    Symbol::new("XAUUSDT").unwrap()
+    Symbol::new("XAUUSD").unwrap()
 }
 
 fn versions(release_id: Uuid) -> VersionIdentity {

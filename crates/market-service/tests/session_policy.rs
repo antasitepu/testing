@@ -260,7 +260,7 @@ fn exchange_revision_only_supersedes_the_overlapping_segment() {
 
 fn candle(timeframe: Timeframe, open_time: i64, close_time: i64) -> Candle {
     Candle::new(
-        Symbol::new("XAUUSDT").unwrap(),
+        Symbol::new("XAUUSD").unwrap(),
         timeframe,
         open_time,
         close_time,
