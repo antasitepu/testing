@@ -569,13 +569,21 @@ async fn load_runtime_diagnostics(
     .fetch_one(pool)
     .await?;
 
-    let mut ready = rows.len() == Timeframe::ALL.len();
+    let expected_timeframes = RuntimeProfileCatalog::current()
+        .map_err(|error| sqlx::Error::Protocol(error.to_string()))?
+        .entries()
+        .iter()
+        .filter(|entry| entry.enabled)
+        .map(|entry| entry.timeframe)
+        .collect::<std::collections::BTreeSet<_>>()
+        .len();
+    let mut ready = rows.len() == expected_timeframes;
     let mut reason = if ready {
         None
     } else {
         Some(format!(
             "configured timeframe health is incomplete: expected {}, found {}",
-            Timeframe::ALL.len(),
+            expected_timeframes,
             rows.len()
         ))
     };
