@@ -2,11 +2,17 @@ export class MarketMetricsCards {
   constructor(root, { document = root.ownerDocument } = {}) {
     this.root = root;
     this.document = document;
+    this.lastRenderSignature = null;
     this.root.className = "market-metrics";
     this.root.setAttribute("aria-label", "Market metrics");
   }
 
   render({ timeframes = [], rsi = [], volume = null, rangeForecast = null }) {
+    const signature = JSON.stringify({ timeframes, rsi, volume, rangeForecast });
+    if (signature === this.lastRenderSignature) {
+      return;
+    }
+    this.lastRenderSignature = signature;
     const row = this.document.createElement("div");
     row.className = "market-metrics__row";
     row.append(
