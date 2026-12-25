@@ -13,6 +13,8 @@ fi
 : "${DATABASE_URL:?DATABASE_URL is required}"
 
 export GOLD_TUNING_SYMBOL="${GOLD_TUNING_SYMBOL:-XAUUSD}"
+export GOLD_TUNING_SPREAD_PRICE="${GOLD_TUNING_SPREAD_PRICE:-0.20}"
+export GOLD_TUNING_CANDLE_REFERENCE="${GOLD_TUNING_CANDLE_REFERENCE:-BID}"
 
 grid_dir="${GOLD_TUNING_GRID_DIR:-test-results/session-clean-tuning}"
 output_dir="${GOLD_TUNING_VALIDATION_DIR:-test-results/session-clean-validation}"

@@ -23,6 +23,17 @@ on:
       max_bars:
         description: Evaluated bars per timeframe (GOLD_TUNING_MAX_BARS)
         default: "50000"
+      spread_price:
+        description: Constant spread price in quote currency for tuning
+        default: "0.20"
+      candle_reference:
+        description: OHLC reference side used when spread_price is non-zero
+        type: choice
+        options:
+          - MID
+          - BID
+          - ASK
+        default: BID
 
 permissions:
   contents: read
@@ -44,10 +55,12 @@ jobs:
           PLANS: ${{ inputs.plans }}
           TIMEFRAMES: ${{ inputs.timeframes }}
           MAX_BARS: ${{ inputs.max_bars }}
+          SPREAD_PRICE: ${{ inputs.spread_price }}
           RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
         run: |
           [[ "$RESULTS_AGE_RECIPIENT" == age1* ]] || { echo "RESULTS_AGE_RECIPIENT is not set"; exit 1; }
           [[ "$MAX_BARS" =~ ^[0-9]+$ ]] || { echo "max_bars must be an integer"; exit 1; }
+          [[ "$SPREAD_PRICE" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "spread_price must be a non-negative decimal"; exit 1; }
           case "$SUITE" in
             staged | grid | walk-forward) ;;
             *) echo "unknown suite: $SUITE"; exit 1 ;;
@@ -105,6 +118,8 @@ jobs:
       GOLD_TUNING_PLANS: ${{ matrix.plan }}
       GOLD_TUNING_TIMEFRAMES: ${{ matrix.timeframe }}
       GOLD_TUNING_MAX_BARS: ${{ inputs.max_bars }}
+      GOLD_TUNING_SPREAD_PRICE: ${{ inputs.spread_price }}
+      GOLD_TUNING_CANDLE_REFERENCE: ${{ inputs.candle_reference }}
       GOLD_STAGED_TUNING_DIR: test-results/low-timeframe-staged-tuning
       TIMEFRAME: ${{ matrix.timeframe }}
       PLAN: ${{ matrix.plan }}
@@ -218,6 +233,8 @@ jobs:
       GOLD_TUNING_PLANS: ${{ matrix.plan }}
       GOLD_TUNING_TIMEFRAMES: ${{ matrix.timeframe }}
       GOLD_TUNING_MAX_BARS: ${{ inputs.max_bars }}
+      GOLD_TUNING_SPREAD_PRICE: ${{ inputs.spread_price }}
+      GOLD_TUNING_CANDLE_REFERENCE: ${{ inputs.candle_reference }}
       TIMEFRAME: ${{ matrix.timeframe }}
       PLAN: ${{ matrix.plan }}
     steps:
@@ -326,6 +343,8 @@ jobs:
       CARGO_TERM_COLOR: never
       GOLD_TUNING_SYMBOL: XAUUSD
       GOLD_TUNING_MAX_BARS: ${{ inputs.max_bars }}
+      GOLD_TUNING_SPREAD_PRICE: ${{ inputs.spread_price }}
+      GOLD_TUNING_CANDLE_REFERENCE: ${{ inputs.candle_reference }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:

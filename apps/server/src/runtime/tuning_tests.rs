@@ -16,8 +16,9 @@ use analysis_plans::{
     RsiV5Evaluator, SmcEvaluator, TrendBreakoutEvaluator,
 };
 use backtest_engine::{
-    BacktestDiagnosticObservation, BacktestReplay, BacktestTrade, ExecutionKind, FeeConfig,
-    ReplayFrame, SlippageConfig, compute_diagnostics, compute_metrics,
+    BacktestDiagnosticObservation, BacktestReplay, BacktestTrade, CandlePriceReference,
+    ExecutionKind, FeeConfig, ReplayFrame, SlippageConfig, SpreadConfig, compute_diagnostics,
+    compute_metrics,
 };
 use market_domain::Candle;
 use sqlx::postgres::PgPoolOptions;
@@ -388,7 +389,9 @@ async fn print_scalping_runtime_replay_from_database() {
                 account: None,
                 code_commit_hash: "local-scalping-runtime-replay".to_owned(),
             };
-            let replay = BacktestReplay::new(input, profile.clone());
+            let replay = BacktestReplay::new(input, profile.clone())
+                .with_spread(tuning_spread())
+                .unwrap();
             let result = replay
                 .run_ordered(evaluator.as_ref(), &frames)
                 .unwrap_or_else(|error| {
@@ -1718,7 +1721,9 @@ async fn print_ict_smc_grid_from_database() {
                     )
                 );
                 let started = Instant::now();
-                let replay = BacktestReplay::new(input, profile);
+                let replay = BacktestReplay::new(input, profile)
+                    .with_spread(tuning_spread())
+                    .unwrap();
                 let result = replay
                     .run_ordered_iter(
                         evaluator.as_ref(),
@@ -1884,7 +1889,9 @@ fn run_rsi_comparison_for_timeframe(symbol: &Symbol, timeframe: Timeframe, candl
             account: None,
             code_commit_hash: "local-rsi-v4-v5-comparison".to_owned(),
         };
-        let replay = BacktestReplay::new(input, profile);
+        let replay = BacktestReplay::new(input, profile)
+            .with_spread(tuning_spread())
+            .unwrap();
         let result = replay
             .run_ordered_iter(
                 evaluator.as_ref(),
@@ -2239,7 +2246,9 @@ async fn print_low_timeframe_staged_tuning_from_database() {
                 account: None,
                 code_commit_hash: "local-low-timeframe-staged-tuning".to_owned(),
             };
-            let replay = BacktestReplay::new(input, profile);
+            let replay = BacktestReplay::new(input, profile)
+                .with_spread(tuning_spread())
+                .unwrap();
             let session = replay
                 .start_session(evaluator.as_ref())
                 .expect("staged candidate session");
@@ -2359,7 +2368,9 @@ async fn print_selected_candidate_validation_from_database() {
                 account: None,
                 code_commit_hash: "local-session-clean-validation".to_owned(),
             };
-            let replay = BacktestReplay::new(input, profile);
+            let replay = BacktestReplay::new(input, profile)
+                .with_spread(tuning_spread())
+                .unwrap();
             let session = replay
                 .start_session(evaluator.as_ref())
                 .expect("selected candidate session");
@@ -2512,7 +2523,9 @@ async fn print_rsi_qm_grid_from_database() {
                     )
                 );
                 let started = Instant::now();
-                let replay = BacktestReplay::new(input, profile);
+                let replay = BacktestReplay::new(input, profile)
+                    .with_spread(tuning_spread())
+                    .unwrap();
                 let result = replay
                     .run_ordered_iter(
                         evaluator.as_ref(),
@@ -2706,7 +2719,9 @@ async fn print_trend_mean_grid_from_database() {
                     )
                 );
                 let started = Instant::now();
-                let replay = BacktestReplay::new(input, profile);
+                let replay = BacktestReplay::new(input, profile)
+                    .with_spread(tuning_spread())
+                    .unwrap();
                 let result = replay
                     .run_ordered_iter(
                         evaluator.as_ref(),
@@ -4200,6 +4215,26 @@ fn htf_metric_counts(trades: &[BacktestTrade]) -> HtfMetricCounts {
         }
     }
     counts
+}
+
+fn tuning_spread() -> SpreadConfig {
+    let price = std::env::var("GOLD_TUNING_SPREAD_PRICE")
+        .ok()
+        .map(|value| value.parse::<Decimal>().expect("decimal tuning spread"))
+        .unwrap_or(Decimal::ZERO);
+    let reference = match std::env::var("GOLD_TUNING_CANDLE_REFERENCE").as_deref() {
+        Ok("MID") => CandlePriceReference::Mid,
+        Ok("BID") => CandlePriceReference::Bid,
+        Ok("ASK") => CandlePriceReference::Ask,
+        Err(_) if price.is_zero() => CandlePriceReference::Mid,
+        _ => panic!("set GOLD_TUNING_CANDLE_REFERENCE to MID, BID or ASK explicitly"),
+    };
+    SpreadConfig {
+        price,
+        candle_reference: reference,
+    }
+    .validate()
+    .expect("valid tuning spread")
 }
 
 fn tuning_symbol() -> Symbol {

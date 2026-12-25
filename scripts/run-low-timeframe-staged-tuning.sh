@@ -144,6 +144,8 @@ main() {
     : "${DATABASE_URL:?DATABASE_URL is required}"
 
     export GOLD_TUNING_SYMBOL="${GOLD_TUNING_SYMBOL:-XAUUSD}"
+export GOLD_TUNING_SPREAD_PRICE="${GOLD_TUNING_SPREAD_PRICE:-0.20}"
+export GOLD_TUNING_CANDLE_REFERENCE="${GOLD_TUNING_CANDLE_REFERENCE:-BID}"
 
     if lsof -nP -iTCP:3000 -sTCP:LISTEN >/dev/null 2>&1; then
         echo "refusing to tune while the app is listening on port 3000" >&2
@@ -166,7 +168,7 @@ main() {
             dataset_line="$(awk -F, -v tf="$timeframe" '$1 == "DATASET" && $3 == tf {print; exit}' "$audit_log")"
             [[ -n "$dataset_line" ]] || { echo "missing dataset identity for $timeframe" >&2; exit 1; }
             dataset_hash="$(awk -F, '{print $11}' <<< "$dataset_line")"
-            payload="symbol=${GOLD_TUNING_SYMBOL}|dataset=${dataset_hash}|policy=$(awk -F, '{print $9}' <<< "$dataset_line")|override=$(awk -F, '{print $10}' <<< "$dataset_line")|plan=${plan}|timeframe=${timeframe}|source=${code_hash}|grid=low-tf-grid-v1|execution=ohlc-conservative-v1|maxBars=${GOLD_TUNING_MAX_BARS:-50000}"
+            payload="symbol=${GOLD_TUNING_SYMBOL}|dataset=${dataset_hash}|policy=$(awk -F, '{print $9}' <<< "$dataset_line")|override=$(awk -F, '{print $10}' <<< "$dataset_line")|plan=${plan}|timeframe=${timeframe}|source=${code_hash}|grid=low-tf-grid-v1|execution=ohlc-conservative-v1|maxBars=${GOLD_TUNING_MAX_BARS:-50000}|spread=${GOLD_TUNING_SPREAD_PRICE:-0.20}|reference=${GOLD_TUNING_CANDLE_REFERENCE:-BID}"
             payload="$(artifact_payload_with_salt "$payload")"
             key="$(artifact_key "$payload")"
             artifact_dir="$output_root/$plan-$timeframe-$key"

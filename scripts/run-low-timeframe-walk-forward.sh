@@ -36,7 +36,7 @@ walk_forward_dependency_key() {
             shasum -a 256 "$dependency"
         done < <(walk_forward_dependency_files "$repo_root")
     } | shasum -a 256 | awk '{print $1}')"
-    payload="symbol=${GOLD_TUNING_SYMBOL:-XAUUSD}|policy=$(awk -F, '{print $9}' <<< "$dataset_line")|override=$(awk -F, '{print $10}' <<< "$dataset_line")|source=${extended_source_hash}|grid=low-tf-grid-v1|execution=ohlc-conservative-v1|maxBars=${GOLD_TUNING_MAX_BARS:-50000}"
+    payload="symbol=${GOLD_TUNING_SYMBOL:-XAUUSD}|policy=$(awk -F, '{print $9}' <<< "$dataset_line")|override=$(awk -F, '{print $10}' <<< "$dataset_line")|source=${extended_source_hash}|grid=low-tf-grid-v1|execution=ohlc-conservative-v1|maxBars=${GOLD_TUNING_MAX_BARS:-50000}|spread=${GOLD_TUNING_SPREAD_PRICE:-0.20}|reference=${GOLD_TUNING_CANDLE_REFERENCE:-BID}"
     artifact_key "$payload"
 }
 
@@ -60,6 +60,8 @@ main() {
     : "${DATABASE_URL:?DATABASE_URL is required}"
 
     export GOLD_TUNING_SYMBOL="${GOLD_TUNING_SYMBOL:-XAUUSD}"
+export GOLD_TUNING_SPREAD_PRICE="${GOLD_TUNING_SPREAD_PRICE:-0.20}"
+export GOLD_TUNING_CANDLE_REFERENCE="${GOLD_TUNING_CANDLE_REFERENCE:-BID}"
 
     if lsof -nP -iTCP:3000 -sTCP:LISTEN >/dev/null 2>&1; then
         echo "refusing walk-forward while the app is listening on port 3000" >&2
