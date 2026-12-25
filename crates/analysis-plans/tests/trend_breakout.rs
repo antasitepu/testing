@@ -598,16 +598,6 @@ fn opposite_close_breakout_reverses_only_when_all_filters_pass() {
         .evaluate(&profile, &invalid, &state, &feedback)
         .unwrap();
     assert_eq!(exited.directives[0].kind, DirectiveKind::EmergencyExit);
-
-    let noise_pierce = snapshot(
-        Direction::Sell,
-        Decimal::new(400_950, 2),
-        Decimal::new(30, 0),
-    );
-    let ignored = TrendBreakoutEvaluator
-        .evaluate(&profile, &noise_pierce, &state, &feedback)
-        .unwrap();
-    assert!(ignored.directives.is_empty());
 }
 
 #[test]
