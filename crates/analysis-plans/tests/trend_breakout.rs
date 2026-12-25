@@ -601,7 +601,7 @@ fn opposite_close_breakout_reverses_only_when_all_filters_pass() {
 
     let noise_pierce = snapshot(
         Direction::Sell,
-        Decimal::new(4_009_50, 2),
+        Decimal::new(400_950, 2),
         Decimal::new(30, 0),
     );
     let ignored = TrendBreakoutEvaluator
