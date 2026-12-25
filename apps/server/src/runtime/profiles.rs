@@ -592,7 +592,7 @@ const fn runtime_enabled(plan: PlanKind, timeframe: Timeframe) -> bool {
         (plan, timeframe),
         (
             PlanKind::TrendBreakout,
-            Timeframe::M15 | Timeframe::H1 | Timeframe::H4 | Timeframe::D1
+            Timeframe::H1 | Timeframe::H4 | Timeframe::D1
         ) | (PlanKind::Ict, Timeframe::M30)
     )
 }

@@ -1262,7 +1262,7 @@
   {
     "plan": "TREND_BREAKOUT",
     "timeframe": "15m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "TREND_BREAKOUT-runtime-v5",
     "parameterVersion": "TREND_BREAKOUT-15m-runtime-v2-pp1-pc1",
     "parameters": {
