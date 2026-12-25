@@ -640,10 +640,14 @@ async fn load_runtime_diagnostics(
         });
     }
 
-    let latest_m1_close_time = timeframes
-        .iter()
-        .find(|snapshot| snapshot.timeframe == Timeframe::M1)
-        .and_then(|snapshot| snapshot.latest_closed_candle_time);
+    let latest_m1_close_time: Option<i64> = sqlx::query_scalar(
+        "SELECT close_time FROM candles \
+         WHERE symbol = $1 AND interval = '1m' \
+         ORDER BY open_time DESC LIMIT 1",
+    )
+    .bind(symbol.as_str())
+    .fetch_optional(pool)
+    .await?;
     if !market_data_is_current(latest_m1_close_time, latest_no_trading_end, now) {
         ready = false;
         reason.get_or_insert_with(|| "1m candles have stopped arriving".to_owned());
