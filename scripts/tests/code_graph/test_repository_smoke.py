@@ -166,6 +166,7 @@ class RepositorySmokeTest(unittest.TestCase):
                     "Chandelier",
                     "Donchian",
                     "Ema",
+                    "MarketClose",
                     "SwingHigh",
                     "SwingLow",
                 },
