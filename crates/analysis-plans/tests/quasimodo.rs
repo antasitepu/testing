@@ -78,6 +78,7 @@ fn profile(minimum_rr: Decimal) -> MaterializedProfile {
             max_bars_valid: 5,
             max_structure_age_bars: 5,
             max_entry_distance_atr: Decimal::new(5, 0),
+            min_head_shoulder_atr_fraction: Decimal::new(5, 1),
         }),
         required_timeframes: Vec::new(),
         minimum_history_bars: 100,

@@ -898,6 +898,7 @@
         "maxBarsValid": 10,
         "maxEntryDistanceAtr": "5",
         "maxStructureAgeBars": 10,
+        "minHeadShoulderAtrFraction": "0.25",
         "minimumRr": "1.5",
         "minimumZoneTicks": 5,
         "toleranceAtrMultiplier": "0.5"
@@ -939,6 +940,7 @@
         "maxBarsValid": 10,
         "maxEntryDistanceAtr": "5",
         "maxStructureAgeBars": 5,
+        "minHeadShoulderAtrFraction": "0.25",
         "minimumRr": "1.5",
         "minimumZoneTicks": 5,
         "toleranceAtrMultiplier": "0.2"
@@ -980,6 +982,7 @@
         "maxBarsValid": 10,
         "maxEntryDistanceAtr": "3",
         "maxStructureAgeBars": 10,
+        "minHeadShoulderAtrFraction": "0.25",
         "minimumRr": "1.5",
         "minimumZoneTicks": 5,
         "toleranceAtrMultiplier": "0.5"
@@ -1021,6 +1024,7 @@
         "maxBarsValid": 10,
         "maxEntryDistanceAtr": "5",
         "maxStructureAgeBars": 10,
+        "minHeadShoulderAtrFraction": "0.25",
         "minimumRr": "1.5",
         "minimumZoneTicks": 5,
         "toleranceAtrMultiplier": "0.35"
@@ -1062,6 +1066,7 @@
         "maxBarsValid": 10,
         "maxEntryDistanceAtr": "5",
         "maxStructureAgeBars": 10,
+        "minHeadShoulderAtrFraction": "0.25",
         "minimumRr": "1.5",
         "minimumZoneTicks": 5,
         "toleranceAtrMultiplier": "0.5"
@@ -1103,6 +1108,7 @@
         "maxBarsValid": 10,
         "maxEntryDistanceAtr": "5",
         "maxStructureAgeBars": 10,
+        "minHeadShoulderAtrFraction": "0.25",
         "minimumRr": "1.5",
         "minimumZoneTicks": 5,
         "toleranceAtrMultiplier": "0.5"
@@ -1144,6 +1150,7 @@
         "maxBarsValid": 10,
         "maxEntryDistanceAtr": "5",
         "maxStructureAgeBars": 10,
+        "minHeadShoulderAtrFraction": "0.25",
         "minimumRr": "1.5",
         "minimumZoneTicks": 5,
         "toleranceAtrMultiplier": "0.5"

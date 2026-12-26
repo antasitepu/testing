@@ -165,6 +165,19 @@ pub struct QuasimodoParameters {
     pub max_structure_age_bars: i32,
     #[serde(default = "default_qm_max_entry_distance_atr")]
     pub max_entry_distance_atr: Decimal,
+    #[serde(
+        default = "default_qm_min_head_shoulder_atr_fraction",
+        skip_serializing_if = "is_default_qm_min_head_shoulder_atr_fraction"
+    )]
+    pub min_head_shoulder_atr_fraction: Decimal,
+}
+
+pub fn default_qm_min_head_shoulder_atr_fraction() -> Decimal {
+    Decimal::new(5, 1)
+}
+
+fn is_default_qm_min_head_shoulder_atr_fraction(value: &Decimal) -> bool {
+    *value == default_qm_min_head_shoulder_atr_fraction()
 }
 
 pub const fn default_qm_max_structure_age_bars() -> i32 {
@@ -469,6 +482,7 @@ impl PlanParameters {
                     parameters.atr_buffer_multiplier,
                     parameters.minimum_rr,
                     parameters.max_entry_distance_atr,
+                    parameters.min_head_shoulder_atr_fraction,
                 ])
             }
             Self::TrendBreakout(parameters) => {

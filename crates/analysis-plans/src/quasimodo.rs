@@ -26,10 +26,6 @@ pub struct QuasimodoEvaluator;
 
 /// Minimum |head − shoulder| separation as a fraction of ATR so the pattern is
 /// not a trivial two-swing noise structure on LTF gold.
-fn min_head_shoulder_atr_fraction() -> Decimal {
-    Decimal::new(5, 1) // 0.5
-}
-
 struct QuasimodoSetup {
     direction: Direction,
     shoulder: ConfirmedSwing,
@@ -206,7 +202,7 @@ fn find_setup(
         // Require a meaningful head vs shoulder range; LTF noise swings often
         // form trivial two-pivot "patterns" with tiny separation.
         let head_shoulder_range = (head.price - shoulder.price).abs();
-        if head_shoulder_range < atr * min_head_shoulder_atr_fraction() {
+        if head_shoulder_range < atr * parameters.min_head_shoulder_atr_fraction {
             continue;
         }
         // Counter-HTF QM entries on gold LTF are a major expectancy drain; only
