@@ -14,8 +14,8 @@ use analysis_core::{ConfirmedSwing, DivergenceKind, RegularDivergence, SwingKind
 use analysis_domain::MaterializedProfile;
 use analysis_domain::{
     CanonicalMarketSnapshot, Direction, DirectiveKind, ExecutionInstruction, FactId, FactKind,
-    FactLifecycle, ManagementDirective, PlanFeedback, PlanKind, ReferenceLevel, RsiPlanParameters,
-    SetupState, SignalDefinition, SignalEvent, SignalEventKind, TradeState,
+    FactLifecycle, HtfAlignment, ManagementDirective, PlanFeedback, PlanKind, ReferenceLevel,
+    RsiPlanParameters, SetupState, SignalDefinition, SignalEvent, SignalEventKind, TradeState,
 };
 use market_domain::{Symbol, Timeframe};
 use rust_decimal::Decimal;
@@ -649,6 +649,14 @@ fn evaluate_v5_setup(
             if direction == Direction::None {
                 continue;
             }
+            if parameters.block_counter_htf
+                && matches!(
+                    htf_context(snapshot, direction, None).alignment,
+                    HtfAlignment::Counter
+                )
+            {
+                continue;
+            }
             if internal.armed.is_none()
                 && completed_cycle.is_some_and(|(completed_direction, completed_close)| {
                     direction == completed_direction
@@ -897,6 +905,14 @@ fn find_setup(
     } else {
         return Ok(None);
     };
+    if parameters.block_counter_htf
+        && matches!(
+            htf_context(snapshot, direction, None).alignment,
+            HtfAlignment::Counter
+        )
+    {
+        return Ok(None);
+    }
     let (swing_kind, fact_kind, divergence_kind) = if direction == Direction::Buy {
         (
             SwingKind::Low,

@@ -62,6 +62,7 @@ fn rsi_parameters_with_confirmation_bars(value: i32) -> RsiPlanParameters {
         target_rr: Decimal::TWO,
         max_bars_valid: 10,
         reversal_confirmation_bars: value,
+        block_counter_htf: false,
     }
 }
 

@@ -142,6 +142,8 @@ pub struct RsiPlanParameters {
         skip_serializing_if = "is_default_rsi_reversal_confirmation_bars"
     )]
     pub reversal_confirmation_bars: i32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub block_counter_htf: bool,
 }
 
 pub const fn default_rsi_reversal_confirmation_bars() -> i32 {

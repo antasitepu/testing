@@ -66,6 +66,7 @@ fn parameters(plan: PlanKind) -> PlanParameters {
             target_rr: Decimal::TWO,
             max_bars_valid: 10,
             reversal_confirmation_bars: 2,
+            block_counter_htf: false,
         }),
         PlanKind::Quasimodo => PlanParameters::Quasimodo(QuasimodoParameters {
             minimum_zone_ticks: 1,

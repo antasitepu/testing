@@ -4477,6 +4477,7 @@ fn rsi_candidates() -> Vec<Candidate> {
                 target_rr,
                 max_bars_valid: 10,
                 reversal_confirmation_bars: 2,
+                block_counter_htf: false,
             }),
         },
     )

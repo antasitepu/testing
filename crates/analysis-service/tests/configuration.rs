@@ -73,6 +73,7 @@ fn parameters(plan: PlanKind, timeframe: Timeframe) -> PlanParameters {
             target_rr: Decimal::new(2, 0),
             max_bars_valid: 10,
             reversal_confirmation_bars: 2,
+            block_counter_htf: false,
         }),
         PlanKind::Quasimodo => PlanParameters::Quasimodo(QuasimodoParameters {
             minimum_zone_ticks: 5,

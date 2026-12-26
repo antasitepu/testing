@@ -351,6 +351,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 target_rr,
                 max_bars_valid: 10,
                 reversal_confirmation_bars: 2,
+                block_counter_htf: true,
             })
         }
         PlanKind::Quasimodo => {
@@ -510,7 +511,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 atr_buffer_multiplier,
                 minimum_rr,
                 max_bars_valid: 10,
-                block_counter_htf: true,
+                block_counter_htf: false,
             })
         }
         // Pre-registered values, identical on every timeframe (specs of 2026-11-07).

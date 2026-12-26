@@ -80,6 +80,7 @@ fn profile_with_timeframe(
             target_rr: Decimal::TWO,
             max_bars_valid: 5,
             reversal_confirmation_bars: 2,
+            block_counter_htf: false,
         }),
         _ => PlanParameters::Smc(SmcParameters {
             higher_timeframe: None,

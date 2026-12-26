@@ -78,6 +78,7 @@ fn profile(divergence_required: bool) -> MaterializedProfile {
             target_rr: Decimal::TWO,
             max_bars_valid: 5,
             reversal_confirmation_bars: 2,
+            block_counter_htf: false,
         }),
         required_timeframes: Vec::new(),
         minimum_history_bars: 100,
