@@ -4513,6 +4513,8 @@ fn ict_candidates(timeframe: Timeframe) -> Vec<Candidate> {
                                 higher_timeframe: next_higher_timeframe(timeframe),
                                 fvg_selection,
                                 sweep_bias_mode,
+                                target_selection:
+                                    analysis_domain::IctTargetSelection::NearestConfirmed,
                                 atr_period: 14,
                                 atr_buffer_multiplier,
                                 minimum_rr,

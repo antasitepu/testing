@@ -58,6 +58,7 @@ fn profile(release_id: Uuid) -> MaterializedProfile {
             higher_timeframe: Some(Timeframe::M5),
             fvg_selection: analysis_domain::IctFvgSelection::RelatedDisplacement,
             sweep_bias_mode: analysis_domain::IctSweepBiasMode::SameBias,
+            target_selection: analysis_domain::IctTargetSelection::NearestConfirmed,
             atr_period: 14,
             atr_buffer_multiplier: Decimal::new(2, 1),
             minimum_rr: Decimal::new(15, 1),
@@ -975,4 +976,54 @@ fn without_setup_age_limits_an_old_bias_still_counts() {
             .signal
             .is_some()
     );
+}
+
+#[test]
+fn qualifying_rr_target_skips_a_closer_pool_that_fails_minimum_rr() {
+    let mut snapshot = snapshot(false, 4_200, 59_999);
+    let close_pool_id = id(FactKind::Liquidity, Timeframe::M1, 9, 40_000);
+    snapshot.target.facts.push(wrapped(
+        close_pool_id.clone(),
+        LiquidityPool {
+            id: close_pool_id,
+            side: LiquiditySide::BuySide,
+            level: Decimal::new(4_150, 0),
+            lower_bound: Decimal::new(4_149, 0),
+            upper_bound: Decimal::new(4_151, 0),
+            source_swing_ids: Vec::new(),
+            lifecycle: FactLifecycle::Confirmed,
+        },
+        FactLifecycle::Confirmed,
+    ));
+    let nearest_profile = profile(Uuid::now_v7());
+    // The closer pool passes the target filter but fails the 1.5R minimum.
+    assert!(
+        IctEvaluator
+            .evaluate(
+                &nearest_profile,
+                &snapshot,
+                &PlanRuntimeState::neutral(&nearest_profile),
+                &[],
+            )
+            .unwrap()
+            .signal
+            .is_none()
+    );
+
+    let mut qualifying_profile = nearest_profile.clone();
+    let PlanParameters::Ict(parameters) = &mut qualifying_profile.parameters else {
+        panic!("expected ICT parameters");
+    };
+    parameters.target_selection = analysis_domain::IctTargetSelection::NearestQualifyingRr;
+    let signal = IctEvaluator
+        .evaluate(
+            &qualifying_profile,
+            &snapshot,
+            &PlanRuntimeState::neutral(&qualifying_profile),
+            &[],
+        )
+        .unwrap()
+        .signal
+        .unwrap();
+    assert_eq!(signal.primary_target, Decimal::new(4_200, 0));
 }

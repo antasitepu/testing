@@ -90,6 +90,14 @@ pub enum IctSweepBiasMode {
     OppositeBias,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IctTargetSelection {
+    #[default]
+    NearestConfirmed,
+    NearestQualifyingRr,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IctParameters {
@@ -98,6 +106,8 @@ pub struct IctParameters {
     pub fvg_selection: IctFvgSelection,
     #[serde(default)]
     pub sweep_bias_mode: IctSweepBiasMode,
+    #[serde(default)]
+    pub target_selection: IctTargetSelection,
     pub atr_period: i32,
     pub atr_buffer_multiplier: Decimal,
     pub minimum_rr: Decimal,

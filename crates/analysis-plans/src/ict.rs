@@ -16,9 +16,9 @@ use analysis_core::{
 use analysis_domain::MaterializedProfile;
 use analysis_domain::{
     CanonicalMarketSnapshot, Direction, DirectiveKind, ExecutionInstruction, FactKind,
-    FactLifecycle, IctFvgSelection, IctParameters, IctSweepBiasMode, ManagementDirective,
-    PlanFeedback, PlanKind, ReferenceLevel, SetupState, SignalDefinition, SignalEvent,
-    SignalEventKind, TradeState,
+    FactLifecycle, IctFvgSelection, IctParameters, IctSweepBiasMode, IctTargetSelection,
+    ManagementDirective, PlanFeedback, PlanKind, ReferenceLevel, SetupState, SignalDefinition,
+    SignalEvent, SignalEventKind, TradeState,
 };
 use market_domain::Timeframe;
 use rust_decimal::Decimal;
@@ -33,7 +33,7 @@ struct IctSetup {
     structure: StructureEvent,
     fvg: FairValueGap,
     invalidation_swing: ConfirmedSwing,
-    target: LiquidityPool,
+    targets: Vec<LiquidityPool>,
     atr: Decimal,
 }
 
@@ -244,7 +244,7 @@ fn find_setup(
         Some(min_distance) => distance_beyond_close >= min_distance,
         None => distance_beyond_close > Decimal::ZERO,
     };
-    let Some(target) = typed_facts::<LiquidityPool>(&snapshot.target.facts, FactKind::Liquidity)?
+    let mut targets = typed_facts::<LiquidityPool>(&snapshot.target.facts, FactKind::Liquidity)?
         .into_iter()
         .filter(|fact| {
             fact.side == target_side
@@ -257,10 +257,11 @@ fn find_setup(
                     Direction::None => false,
                 }
         })
-        .min_by_key(|fact| (fact.level - entry).abs())
-    else {
+        .collect::<Vec<_>>();
+    targets.sort_by_key(|fact| (fact.level - entry).abs());
+    if targets.is_empty() {
         return Ok(None);
-    };
+    }
     Ok(Some(IctSetup {
         direction,
         sweep,
@@ -268,7 +269,7 @@ fn find_setup(
         structure,
         fvg,
         invalidation_swing,
-        target,
+        targets,
         atr,
     }))
 }
@@ -366,26 +367,40 @@ fn build_signal(
         Direction::Sell => setup.sweep.extreme.max(setup.invalidation_swing.price),
         Direction::None => return Ok(None),
     };
-    let Some(execution_plan) = materialize_execution_plan(
-        setup.direction,
-        entry,
-        thesis,
-        setup.target.level,
-        setup.atr,
-        parameters.atr_buffer_multiplier,
-        setup.fvg.high - setup.fvg.low,
-        snapshot.price_tick,
-        &profile.position_management,
-    )?
-    else {
+    let mut selected = None;
+    for target in &setup.targets {
+        let Some(execution_plan) = materialize_execution_plan(
+            setup.direction,
+            entry,
+            thesis,
+            target.level,
+            setup.atr,
+            parameters.atr_buffer_multiplier,
+            setup.fvg.high - setup.fvg.low,
+            snapshot.price_tick,
+            &profile.position_management,
+        )?
+        else {
+            if parameters.target_selection == IctTargetSelection::NearestConfirmed {
+                return Ok(None);
+            }
+            continue;
+        };
+        let stop_loss = execution_plan.hard_stop;
+        let risk = (entry - stop_loss).abs();
+        let reward = (target.level - entry).abs();
+        if risk <= Decimal::ZERO || reward / risk < parameters.minimum_rr {
+            if parameters.target_selection == IctTargetSelection::NearestConfirmed {
+                return Ok(None);
+            }
+            continue;
+        }
+        selected = Some((target, execution_plan, stop_loss, risk, reward));
+        break;
+    }
+    let Some((target, execution_plan, stop_loss, risk, reward)) = selected else {
         return Ok(None);
     };
-    let stop_loss = execution_plan.hard_stop;
-    let risk = (entry - stop_loss).abs();
-    let reward = (setup.target.level - entry).abs();
-    if risk <= Decimal::ZERO || reward / risk < parameters.minimum_rr {
-        return Ok(None);
-    }
     let evaluated = snapshot.evaluated_closed_candle_time;
     let evaluated_bytes = evaluated.to_be_bytes();
     let signal_id = crate::common::deterministic_uuid(&[
@@ -408,19 +423,19 @@ fn build_signal(
         typed_facts::<LiquidityPool>(&snapshot.target.facts, FactKind::Liquidity)?
             .into_iter()
             .filter(|pool| {
-                pool.side == setup.target.side
+                pool.side == target.side
                     && pool.lifecycle == FactLifecycle::Confirmed
                     && match setup.direction {
-                        Direction::Buy => pool.level > setup.target.level,
-                        Direction::Sell => pool.level < setup.target.level,
+                        Direction::Buy => pool.level > target.level,
+                        Direction::Sell => pool.level < target.level,
                         Direction::None => false,
                     }
             })
-            .min_by_key(|pool| (pool.level - setup.target.level).abs())
+            .min_by_key(|pool| (pool.level - target.level).abs())
             .map(|pool| pool.level);
     let mut reference_levels = vec![ReferenceLevel {
         kind: "OPPOSING_LIQUIDITY".to_owned(),
-        price: setup.target.level,
+        price: target.level,
     }];
     if let Some(price) = extension_target {
         reference_levels.push(ReferenceLevel {
@@ -442,7 +457,7 @@ fn build_signal(
         ),
         projected_entry: None,
         stop_loss,
-        primary_target: setup.target.level,
+        primary_target: target.level,
         execution_plan: Some(execution_plan),
         reference_levels,
         risk_reward: (reward / risk).round_dp(6),
@@ -454,7 +469,7 @@ fn build_signal(
             evidence(&setup.structure.id, "STRUCTURE_BREAK"),
             evidence(&setup.fvg.id, "RELATED_FVG"),
             evidence(&setup.invalidation_swing.id, "INVALIDATION_SWING"),
-            evidence(&setup.target.id, "TARGET_LIQUIDITY"),
+            evidence(&target.id, "TARGET_LIQUIDITY"),
         ],
         htf_context: Some(htf_context(
             snapshot,

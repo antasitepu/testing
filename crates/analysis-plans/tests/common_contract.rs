@@ -38,6 +38,7 @@ fn profile(release_id: Uuid) -> MaterializedProfile {
             higher_timeframe: Some(Timeframe::M5),
             fvg_selection: analysis_domain::IctFvgSelection::RelatedDisplacement,
             sweep_bias_mode: analysis_domain::IctSweepBiasMode::SameBias,
+            target_selection: analysis_domain::IctTargetSelection::NearestConfirmed,
             atr_period: 14,
             atr_buffer_multiplier: Decimal::new(2, 1),
             minimum_rr: Decimal::new(15, 1),

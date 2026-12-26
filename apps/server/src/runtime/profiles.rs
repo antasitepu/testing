@@ -276,6 +276,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 higher_timeframe,
                 fvg_selection: IctFvgSelection::NearestAfterDisplacement,
                 sweep_bias_mode,
+                target_selection: analysis_domain::IctTargetSelection::NearestQualifyingRr,
                 atr_period: 14,
                 atr_buffer_multiplier,
                 minimum_rr,

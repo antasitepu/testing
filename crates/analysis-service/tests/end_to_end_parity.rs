@@ -35,6 +35,7 @@ fn parameters(plan: PlanKind) -> PlanParameters {
             higher_timeframe: None,
             fvg_selection: analysis_domain::IctFvgSelection::RelatedDisplacement,
             sweep_bias_mode: analysis_domain::IctSweepBiasMode::SameBias,
+            target_selection: analysis_domain::IctTargetSelection::NearestConfirmed,
             atr_period: 14,
             atr_buffer_multiplier: Decimal::ONE,
             minimum_rr: Decimal::ONE,
