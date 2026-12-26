@@ -314,7 +314,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 atr_buffer_multiplier,
                 minimum_rr,
                 max_bars_valid: 10,
-                allow_any_unfilled_fvg: true,
+                allow_any_unfilled_fvg: false,
             })
         }
         PlanKind::Rsi => {
