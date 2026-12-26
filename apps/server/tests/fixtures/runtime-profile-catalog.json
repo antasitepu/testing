@@ -17,7 +17,8 @@
         "higherTimeframe": "5m",
         "minimumRr": "1.5",
         "sweepBiasMode": "OPPOSITE_BIAS",
-        "sweepMaxBarsValid": 10
+        "sweepMaxBarsValid": 10,
+        "targetSelection": "NEAREST_CONFIRMED"
       }
     },
     "profitProtection": {
@@ -60,7 +61,8 @@
         "higherTimeframe": "15m",
         "minimumRr": "0.8",
         "sweepBiasMode": "SAME_BIAS",
-        "sweepMaxBarsValid": 10
+        "sweepMaxBarsValid": 10,
+        "targetSelection": "NEAREST_CONFIRMED"
       }
     },
     "profitProtection": {
@@ -103,7 +105,8 @@
         "higherTimeframe": "30m",
         "minimumRr": "0.8",
         "sweepBiasMode": "OPPOSITE_BIAS",
-        "sweepMaxBarsValid": 10
+        "sweepMaxBarsValid": 10,
+        "targetSelection": "NEAREST_CONFIRMED"
       }
     },
     "profitProtection": {
@@ -147,7 +150,8 @@
         "minimumRr": "1",
         "setupAgeLimits": false,
         "sweepBiasMode": "OPPOSITE_BIAS",
-        "sweepMaxBarsValid": 10
+        "sweepMaxBarsValid": 10,
+        "targetSelection": "NEAREST_CONFIRMED"
       }
     },
     "profitProtection": {
@@ -191,7 +195,8 @@
         "minimumRr": "0.8",
         "setupAgeLimits": false,
         "sweepBiasMode": "OPPOSITE_BIAS",
-        "sweepMaxBarsValid": 10
+        "sweepMaxBarsValid": 10,
+        "targetSelection": "NEAREST_CONFIRMED"
       }
     },
     "profitProtection": {
@@ -234,7 +239,8 @@
         "higherTimeframe": "1d",
         "minimumRr": "0.8",
         "sweepBiasMode": "OPPOSITE_BIAS",
-        "sweepMaxBarsValid": 10
+        "sweepMaxBarsValid": 10,
+        "targetSelection": "NEAREST_CONFIRMED"
       }
     },
     "profitProtection": {
@@ -277,7 +283,8 @@
         "higherTimeframe": null,
         "minimumRr": "0.8",
         "sweepBiasMode": "OPPOSITE_BIAS",
-        "sweepMaxBarsValid": 10
+        "sweepMaxBarsValid": 10,
+        "targetSelection": "NEAREST_CONFIRMED"
       }
     },
     "profitProtection": {
