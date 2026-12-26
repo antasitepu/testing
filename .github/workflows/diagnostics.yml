@@ -1,0 +1,146 @@
+name: diagnostics
+
+on:
+  workflow_dispatch:
+    inputs:
+      dataset_tag:
+        description: Release tag of the Exness XAUUSD dataset in the private data repository
+        required: true
+        default: dataset-exness-xauusd-20261223-v1
+      test_name:
+        description: Ignored diagnostic harness to run
+        type: choice
+        options:
+          - primitive_counts
+          - ict_gate_breakdown
+        default: primitive_counts
+      max_bars:
+        description: Evaluated bars per timeframe (GOLD_TUNING_MAX_BARS)
+        default: "100000"
+      cutoff_ms:
+        description: Pinned closed-candle cutoff; must not pass the vault boundary
+        default: "1798070399999"
+
+permissions:
+  contents: read
+
+env:
+  VAULT_END_MS: "1798070399999"
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gold
+          POSTGRES_PASSWORD: gold
+          POSTGRES_DB: gold
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U gold"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgres://gold:gold@localhost:5432/gold
+      CARGO_TERM_COLOR: never
+      GOLD_TUNING_SYMBOL: XAUUSD
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Validate inputs
+        env:
+          TEST_NAME: ${{ inputs.test_name }}
+          MAX_BARS: ${{ inputs.max_bars }}
+          CUTOFF_MS: ${{ inputs.cutoff_ms }}
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+        run: |
+          [[ "$RESULTS_AGE_RECIPIENT" == age1* ]] || { echo "RESULTS_AGE_RECIPIENT is not set"; exit 1; }
+          [[ "$MAX_BARS" =~ ^[0-9]+$ ]] || { echo "max_bars must be an integer"; exit 1; }
+          [[ "$CUTOFF_MS" =~ ^[0-9]+$ ]] || { echo "cutoff_ms must be an integer"; exit 1; }
+          (( CUTOFF_MS <= VAULT_END_MS )) || { echo "cutoff_ms passes the vault boundary"; exit 1; }
+
+      - name: Install Rust toolchain
+        run: |
+          channel="$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)"
+          rustup toolchain install "$channel" --profile minimal
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Download dataset
+        env:
+          GH_TOKEN: ${{ secrets.DATASET_TOKEN }}
+          DATASET_REPO: ${{ vars.DATASET_REPO }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+        run: |
+          [[ -n "$GH_TOKEN" ]] || { echo "secret DATASET_TOKEN is missing or empty"; exit 1; }
+          [[ -n "$DATASET_REPO" ]] || { echo "variable DATASET_REPO is not set"; exit 1; }
+          gh release download "$DATASET_TAG" --repo "$DATASET_REPO" --pattern dataset.tar.gz --dir dataset
+          tar -xzf dataset/dataset.tar.gz -C dataset
+          (cd dataset && sha256sum -c SHA256SUMS)
+          cat dataset/MANIFEST
+
+      - name: Create schema
+        run: >-
+          cargo run --release --locked -p gold-monitoring-server --example migrate_from_source --
+          --database-url "$DATABASE_URL" --source migrations
+
+      - name: Load dataset
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq postgresql-client; }
+          for table in markets candles market_sessions; do
+            columns="$(head -n 1 "dataset/$table.csv")"
+            psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+              -c "\copy $table ($columns) FROM 'dataset/$table.csv' CSV HEADER"
+          done
+
+      - name: Run diagnostic harness
+        env:
+          TEST_NAME: ${{ inputs.test_name }}
+          MAX_BARS: ${{ inputs.max_bars }}
+          CUTOFF_MS: ${{ inputs.cutoff_ms }}
+        run: |
+          case "$TEST_NAME" in
+            primitive_counts) harness=print_primitive_counts_from_database ;;
+            ict_gate_breakdown) harness=print_ict_gate_breakdown_from_database ;;
+            *) echo "unknown test_name: $TEST_NAME"; exit 1 ;;
+          esac
+          GOLD_TUNING_MAX_BARS="$MAX_BARS" \
+          GOLD_TUNING_CUTOFF="$CUTOFF_MS" \
+          cargo test --release --locked -p gold-monitoring-server --lib "$harness" -- --ignored --nocapture \
+            > "diagnostics-$TEST_NAME.log" 2>&1
+
+      - name: Encrypt results
+        if: always()
+        env:
+          TEST_NAME: ${{ inputs.test_name }}
+          DATASET_TAG: ${{ inputs.dataset_tag }}
+          MAX_BARS: ${{ inputs.max_bars }}
+          CUTOFF_MS: ${{ inputs.cutoff_ms }}
+          RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
+        run: |
+          [[ -f "diagnostics-$TEST_NAME.log" ]] || exit 0
+          command -v age >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq age; }
+          jq -n --arg test "$TEST_NAME" --arg dataset "$DATASET_TAG" \
+            --arg maxBars "$MAX_BARS" --arg cutoff "$CUTOFF_MS" --arg symbol XAUUSD \
+            --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
+            '{test: $test, datasetTag: $dataset, maxBars: $maxBars, cutoffMs: $cutoff, symbol: $symbol, publicCommit: $commit, runId: $run}' \
+            >"run-info-$TEST_NAME.json"
+          tar -cf "results-diagnostics-$TEST_NAME.tar" "diagnostics-$TEST_NAME.log" "run-info-$TEST_NAME.json"
+          age -r "$RESULTS_AGE_RECIPIENT" -o "results-diagnostics-$TEST_NAME.tar.age" "results-diagnostics-$TEST_NAME.tar"
+          rm -f "results-diagnostics-$TEST_NAME.tar" "diagnostics-$TEST_NAME.log"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: results-diagnostics-${{ inputs.test_name }}
+          path: results-diagnostics-*.tar.age
+          if-no-files-found: ignore
+          retention-days: 7
