@@ -121,6 +121,8 @@ pub struct SmcParameters {
     pub atr_buffer_multiplier: Decimal,
     pub minimum_rr: Decimal,
     pub max_bars_valid: i32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub allow_any_unfilled_fvg: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -59,6 +59,7 @@ fn profile(release_id: Uuid, mode: HtfFilterMode) -> MaterializedProfile {
             atr_buffer_multiplier: Decimal::new(2, 1),
             minimum_rr: Decimal::new(15, 1),
             max_bars_valid: 10,
+            allow_any_unfilled_fvg: false,
         }),
         required_timeframes: vec![Timeframe::M5],
         minimum_history_bars: 200,

@@ -182,8 +182,12 @@ fn find_setup(
         };
         let Some(fvg) = fvgs.iter().find(|fact| {
             fact.direction == fvg_direction
-                && fact.related_displacement_id.as_ref() == Some(&displacement.id)
                 && fact.lifecycle != FactLifecycle::Filled
+                && if parameters.allow_any_unfilled_fvg {
+                    fact.id.confirmed_at >= displacement.id.confirmed_at
+                } else {
+                    fact.related_displacement_id.as_ref() == Some(&displacement.id)
+                }
         }) else {
             continue;
         };

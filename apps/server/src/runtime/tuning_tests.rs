@@ -4575,6 +4575,7 @@ fn smc_candidates(timeframe: Timeframe) -> Vec<Candidate> {
                         atr_buffer_multiplier,
                         minimum_rr,
                         max_bars_valid: 10,
+                        allow_any_unfilled_fvg: false,
                     }),
                 });
             }

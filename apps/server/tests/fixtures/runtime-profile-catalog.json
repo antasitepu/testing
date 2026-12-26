@@ -309,6 +309,7 @@
     "parameters": {
       "kind": "SMC",
       "parameters": {
+        "allowAnyUnfilledFvg": true,
         "atrBufferMultiplier": "0.1",
         "atrPeriod": 14,
         "higherTimeframe": "5m",
@@ -349,6 +350,7 @@
     "parameters": {
       "kind": "SMC",
       "parameters": {
+        "allowAnyUnfilledFvg": true,
         "atrBufferMultiplier": "0.2",
         "atrPeriod": 14,
         "higherTimeframe": "15m",
@@ -389,6 +391,7 @@
     "parameters": {
       "kind": "SMC",
       "parameters": {
+        "allowAnyUnfilledFvg": true,
         "atrBufferMultiplier": "0.2",
         "atrPeriod": 14,
         "higherTimeframe": "30m",
@@ -429,6 +432,7 @@
     "parameters": {
       "kind": "SMC",
       "parameters": {
+        "allowAnyUnfilledFvg": true,
         "atrBufferMultiplier": "0.1",
         "atrPeriod": 14,
         "higherTimeframe": "1h",
@@ -469,6 +473,7 @@
     "parameters": {
       "kind": "SMC",
       "parameters": {
+        "allowAnyUnfilledFvg": true,
         "atrBufferMultiplier": "0.1",
         "atrPeriod": 14,
         "higherTimeframe": "4h",
@@ -509,6 +514,7 @@
     "parameters": {
       "kind": "SMC",
       "parameters": {
+        "allowAnyUnfilledFvg": true,
         "atrBufferMultiplier": "0.1",
         "atrPeriod": 14,
         "higherTimeframe": "1d",
@@ -549,6 +555,7 @@
     "parameters": {
       "kind": "SMC",
       "parameters": {
+        "allowAnyUnfilledFvg": true,
         "atrBufferMultiplier": "0.1",
         "atrPeriod": 14,
         "higherTimeframe": null,
@@ -589,7 +596,6 @@
       "parameters": {
         "atrBufferMultiplier": "0.2",
         "atrPeriod": 14,
-        "blockCounterHtf": true,
         "confirmedSwingLookback": 50,
         "divergenceRequired": false,
         "maxBarsValid": 10,
@@ -634,7 +640,6 @@
       "parameters": {
         "atrBufferMultiplier": "0.2",
         "atrPeriod": 14,
-        "blockCounterHtf": true,
         "confirmedSwingLookback": 50,
         "divergenceRequired": false,
         "maxBarsValid": 10,
@@ -679,7 +684,6 @@
       "parameters": {
         "atrBufferMultiplier": "0.2",
         "atrPeriod": 14,
-        "blockCounterHtf": true,
         "confirmedSwingLookback": 50,
         "divergenceRequired": false,
         "maxBarsValid": 10,
@@ -724,7 +728,6 @@
       "parameters": {
         "atrBufferMultiplier": "0.2",
         "atrPeriod": 14,
-        "blockCounterHtf": true,
         "confirmedSwingLookback": 50,
         "divergenceRequired": false,
         "maxBarsValid": 10,
@@ -769,7 +772,6 @@
       "parameters": {
         "atrBufferMultiplier": "0.2",
         "atrPeriod": 14,
-        "blockCounterHtf": true,
         "confirmedSwingLookback": 50,
         "divergenceRequired": false,
         "maxBarsValid": 10,
@@ -814,7 +816,6 @@
       "parameters": {
         "atrBufferMultiplier": "0.35",
         "atrPeriod": 14,
-        "blockCounterHtf": true,
         "confirmedSwingLookback": 50,
         "divergenceRequired": false,
         "maxBarsValid": 10,
@@ -859,7 +860,6 @@
       "parameters": {
         "atrBufferMultiplier": "0.2",
         "atrPeriod": 14,
-        "blockCounterHtf": true,
         "confirmedSwingLookback": 50,
         "divergenceRequired": false,
         "maxBarsValid": 10,

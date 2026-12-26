@@ -90,6 +90,7 @@ fn profile_with_timeframe(
             atr_buffer_multiplier: Decimal::new(2, 1),
             minimum_rr: Decimal::new(15, 1),
             max_bars_valid: 5,
+            allow_any_unfilled_fvg: false,
         }),
     };
     MaterializedProfile {
