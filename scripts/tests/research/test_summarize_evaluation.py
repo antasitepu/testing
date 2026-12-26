@@ -55,6 +55,43 @@ class BaselineSummaryTest(unittest.TestCase):
             self.assertEqual(rows[0]["cutoff"], "999")
 
 
+class BaselineSplitsTest(unittest.TestCase):
+    def test_summarizes_train_validation_test_and_excludes_crossing_trades(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            root.mkdir()
+            case = {
+                "timeframe": "15m",
+                "plan": "SESSION_BREAKOUT",
+                "start": 0,
+                "trainEnd": 100,
+                "validationEnd": 200,
+                "end": 300,
+                "trades": [
+                    {"sequence": 1, "entryTime": 10, "exitTime": 20, "netR": "1"},
+                    {"sequence": 2, "entryTime": 90, "exitTime": 110, "netR": "5"},
+                    {"sequence": 3, "entryTime": 120, "exitTime": 150, "netR": "-1"},
+                    {"sequence": 4, "entryTime": 190, "exitTime": 210, "netR": "5"},
+                    {"sequence": 5, "entryTime": 220, "exitTime": 230, "netR": "2"},
+                    {"sequence": 6, "entryTime": 240, "exitTime": 250, "netR": "-1"},
+                ],
+            }
+            (root / "baseline-15m-SESSION_BREAKOUT.log").write_text(
+                "BASELINE_CASE," + json.dumps(case) + "\n", encoding="utf-8"
+            )
+            rows = summary.summarize_baseline_splits(root)
+            by_split = {row["split"]: row for row in rows}
+            self.assertEqual(by_split["train"]["trades"], "1")
+            self.assertEqual(by_split["train"]["netR"], "1.0000")
+            self.assertEqual(by_split["validation"]["trades"], "1")
+            self.assertEqual(by_split["validation"]["netR"], "-1.0000")
+            self.assertEqual(by_split["validation"]["profitFactor"], "0.0000")
+            self.assertEqual(by_split["test"]["trades"], "2")
+            self.assertEqual(by_split["test"]["netR"], "1.0000")
+            self.assertEqual(by_split["test"]["maxDrawdownR"], "1.0000")
+            self.assertEqual(by_split["test"]["excludedBoundaryTrades"], "2")
+
+
 def split_lines(timeframe, plan, label, validation, test):
     header = (
         "split,timeframe,plan,label,start,end,candles,trades,winRate,netR,"

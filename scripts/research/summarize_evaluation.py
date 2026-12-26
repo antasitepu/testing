@@ -48,6 +48,18 @@ TRADE_DIAGNOSTIC_COLUMNS = [
 
 EXIT_REASON_COLUMNS = ["timeframe", "plan", "exitReason", *TRADE_DIAGNOSTIC_COLUMNS]
 SESSION_COLUMNS = ["timeframe", "plan", "session", *TRADE_DIAGNOSTIC_COLUMNS]
+SPLIT_COLUMNS = [
+    "timeframe",
+    "plan",
+    "split",
+    "trades",
+    "winRate",
+    "netR",
+    "expectancyR",
+    "profitFactor",
+    "maxDrawdownR",
+    "excludedBoundaryTrades",
+]
 
 GRID_COLUMNS = [
     "timeframe",
@@ -169,6 +181,87 @@ def summarize_baseline(root: Path) -> list[dict[str, str]]:
             }
         )
     rows.sort(key=lambda row: (row["timeframe"], row["plan"]))
+    return rows
+
+
+def _split_metrics(trades: list[dict]) -> dict[str, str]:
+    ordered = sorted(
+        trades,
+        key=lambda trade: trade.get("sequence", 0),
+    )
+    net_values = []
+    wins = 0
+    gross_wins = Decimal(0)
+    gross_losses = Decimal(0)
+    for trade in ordered:
+        net_r = _decimal(str(trade.get("netR", ""))) or Decimal(0)
+        net_values.append(net_r)
+        if net_r > 0:
+            wins += 1
+            gross_wins += net_r
+        elif net_r < 0:
+            gross_losses += -net_r
+    count = len(net_values)
+    net_r = sum(net_values, Decimal(0))
+    profit_factor = (
+        (gross_wins / gross_losses) if gross_losses > 0 else Decimal(0)
+    )
+    equity = Decimal(0)
+    peak = Decimal(0)
+    max_drawdown = Decimal(0)
+    for value in net_values:
+        equity += value
+        peak = max(peak, equity)
+        max_drawdown = max(max_drawdown, peak - equity)
+    return {
+        "trades": str(count),
+        "winRate": f"{(Decimal(wins) / Decimal(count)):.4f}" if count else "0.0000",
+        "netR": f"{net_r:.4f}",
+        "expectancyR": f"{(net_r / Decimal(count)):.4f}" if count else "0.0000",
+        "profitFactor": f"{profit_factor:.4f}",
+        "maxDrawdownR": f"{max_drawdown:.4f}",
+    }
+
+
+def summarize_baseline_splits(root: Path) -> list[dict[str, str]]:
+    rows: list[dict[str, str]] = []
+    for log_path in sorted(root.rglob("baseline-*.log")):
+        case = None
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("BASELINE_CASE,"):
+                case = json.loads(line.split(",", 1)[1])
+        if not case or "trainEnd" not in case or "validationEnd" not in case:
+            continue
+        train_end = int(case["trainEnd"])
+        validation_end = int(case["validationEnd"])
+        grouped: dict[str, list[dict]] = {"train": [], "validation": [], "test": []}
+        excluded = 0
+        for trade in case.get("trades", []):
+            entry = trade.get("entryTime")
+            exit_time = trade.get("exitTime")
+            if not isinstance(entry, (int, float)) or not isinstance(exit_time, (int, float)):
+                continue
+            entry = int(entry)
+            exit_time = int(exit_time)
+            if exit_time <= train_end:
+                grouped["train"].append(trade)
+            elif entry > train_end and exit_time <= validation_end:
+                grouped["validation"].append(trade)
+            elif entry > validation_end:
+                grouped["test"].append(trade)
+            else:
+                excluded += 1
+        for split in ("train", "validation", "test"):
+            rows.append(
+                {
+                    "timeframe": str(case.get("timeframe", "")),
+                    "plan": str(case.get("plan", "")),
+                    "split": split,
+                    **_split_metrics(grouped[split]),
+                    "excludedBoundaryTrades": str(excluded),
+                }
+            )
+    rows.sort(key=lambda row: (row["timeframe"], row["plan"], row["split"]))
     return rows
 
 
@@ -503,6 +596,11 @@ def summarize(root: Path, output_dir: Path) -> list[Path]:
     if baseline_rows:
         path = output_dir / "baseline-summary.csv"
         _write_csv(path, BASELINE_COLUMNS, baseline_rows)
+        written.append(path)
+    baseline_split_rows = summarize_baseline_splits(root)
+    if baseline_split_rows:
+        path = output_dir / "baseline-splits.csv"
+        _write_csv(path, SPLIT_COLUMNS, baseline_split_rows)
         written.append(path)
     grid_rows = summarize_grid(root)
     if grid_rows:
