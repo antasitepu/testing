@@ -6,7 +6,7 @@ on:
       dataset_tag:
         description: Release tag of the Exness XAUUSD dataset in the private data repository
         required: true
-        default: dataset-exness-xauusd-20261223-v1
+        default: dataset-exness-xauusd-20261223-v2
       test_name:
         description: Ignored diagnostic harness to run
         type: choice

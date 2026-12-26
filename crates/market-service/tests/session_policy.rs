@@ -63,9 +63,17 @@ fn first_tradable_open_skips_closed_bars_and_stops_where_coverage_ends() {
 
 #[test]
 fn weekdays_trade_with_an_exness_daily_break() {
-    for (start, end) in [
-        ("2026-01-05T00:00:00Z", "2026-01-09T00:00:00Z"),
-        ("2026-07-06T00:00:00Z", "2026-07-10T00:00:00Z"),
+    for (start, end, break_seconds) in [
+        (
+            "2026-01-05T00:00:00Z",
+            "2026-01-09T00:00:00Z",
+            21 * 3_600 + 58 * 60,
+        ),
+        (
+            "2026-07-06T00:00:00Z",
+            "2026-07-10T00:00:00Z",
+            (21 * 3_600 + 58 * 60) - 3_600,
+        ),
     ] {
         let records = ExnessSessionGenerator
             .generate(utc(start), utc(end), 1)
@@ -74,11 +82,47 @@ fn weekdays_trade_with_an_exness_daily_break() {
         assert_eq!(records.len(), 9, "{start}");
         assert_eq!(records[0].session.status, SessionStatus::Regular);
         assert_eq!(records[0].session.start_time, utc(start));
-        let daily_break_start = utc(start) + (21 * 3_600 + 58 * 60) * 1_000;
+        let daily_break_start = utc(start) + break_seconds * 1_000;
         assert_eq!(records[0].session.end_time, daily_break_start);
         assert_eq!(records[1].session.status, SessionStatus::NoTrading);
         assert_eq!(records[1].session.start_time, daily_break_start);
     }
+}
+
+#[test]
+fn summer_sessions_shift_one_hour_earlier_in_utc() {
+    let records = ExnessSessionGenerator
+        .generate(utc("2026-07-10T00:00:00Z"), utc("2026-07-13T00:00:00Z"), 1)
+        .unwrap();
+    assert!(has_no_trading(
+        &records,
+        utc("2026-07-10T20:58:00Z"),
+        utc("2026-07-12T22:01:30Z")
+    ));
+    let regular: Vec<_> = records
+        .iter()
+        .filter(|record| record.session.status == SessionStatus::Regular)
+        .map(|record| (record.session.start_time, record.session.end_time))
+        .collect();
+    assert!(regular.contains(&(utc("2026-07-12T22:01:30Z"), utc("2026-07-13T00:00:00Z"))));
+}
+
+#[test]
+fn schedule_switches_on_us_daylight_transition_sundays() {
+    let before = ExnessSessionGenerator
+        .generate(utc("2025-10-31T00:00:00Z"), utc("2025-11-03T00:00:00Z"), 1)
+        .unwrap();
+    assert!(before.iter().any(|record| {
+        record.session.status == SessionStatus::Regular
+            && record.session.start_time == utc("2025-11-02T23:01:30Z")
+    }));
+    let after = ExnessSessionGenerator
+        .generate(utc("2026-03-08T00:00:00Z"), utc("2026-03-09T00:00:00Z"), 1)
+        .unwrap();
+    assert!(after.iter().any(|record| {
+        record.session.status == SessionStatus::Regular
+            && record.session.start_time == utc("2026-03-08T22:01:30Z")
+    }));
 }
 
 #[test]

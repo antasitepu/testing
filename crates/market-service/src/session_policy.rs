@@ -1,11 +1,18 @@
 use crate::{ServiceError, SessionRecord, SessionSource};
-use chrono::{Datelike, NaiveDate, TimeZone, Utc, Weekday};
+use chrono::{Datelike, NaiveDate, Offset, TimeZone, Utc, Weekday};
+use chrono_tz::America::New_York;
 use market_domain::{Candle, MarketSession, SessionStatus, Timeframe};
 
 const WEEKLY_POLICY_REFERENCE: &str = "exness-xauusd-weekly-v1";
+/// Exness server time is GMT+2 in winter (US standard time) and GMT+3 while
+/// US daylight time is active: the daily break, Friday close and Sunday open
+/// move one UTC hour earlier from the second Sunday in March to the first
+/// Sunday in November. The candle history confirms the summer schedule
+/// (21:00-22:00 UTC break, 22:00 UTC Sunday open).
 const DAILY_BREAK_START_SECONDS: i64 = 21 * 3_600 + 58 * 60;
 const DAILY_BREAK_END_SECONDS: i64 = 23 * 3_600 + 30;
 const SUNDAY_OPEN_SECONDS: i64 = 23 * 3_600 + 60 + 30;
+const DAYLIGHT_SHIFT_SECONDS: i64 = 3_600;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CandleSessionClass {
@@ -131,36 +138,47 @@ impl ExnessSessionGenerator {
 
 fn week_day_segments(date: NaiveDate) -> Result<Vec<(SessionStatus, i64, i64)>, ServiceError> {
     let day_start = utc_midnight(date)?;
+    let shift = if is_us_daylight_time(date) {
+        DAYLIGHT_SHIFT_SECONDS
+    } else {
+        0
+    };
+    let daily_break_start = DAILY_BREAK_START_SECONDS - shift;
+    let daily_break_end = DAILY_BREAK_END_SECONDS - shift;
+    let sunday_open = SUNDAY_OPEN_SECONDS - shift;
     let at = |seconds: i64| day_start + seconds * 1_000;
     let segments = match date.weekday() {
         Weekday::Sun => vec![
-            (SessionStatus::NoTrading, at(0), at(SUNDAY_OPEN_SECONDS)),
-            (SessionStatus::Regular, at(SUNDAY_OPEN_SECONDS), at(86_400)),
+            (SessionStatus::NoTrading, at(0), at(sunday_open)),
+            (SessionStatus::Regular, at(sunday_open), at(86_400)),
         ],
         Weekday::Mon | Weekday::Tue | Weekday::Wed | Weekday::Thu => vec![
-            (SessionStatus::Regular, at(0), at(DAILY_BREAK_START_SECONDS)),
+            (SessionStatus::Regular, at(0), at(daily_break_start)),
             (
                 SessionStatus::NoTrading,
-                at(DAILY_BREAK_START_SECONDS),
-                at(DAILY_BREAK_END_SECONDS),
+                at(daily_break_start),
+                at(daily_break_end),
             ),
-            (
-                SessionStatus::Regular,
-                at(DAILY_BREAK_END_SECONDS),
-                at(86_400),
-            ),
+            (SessionStatus::Regular, at(daily_break_end), at(86_400)),
         ],
         Weekday::Fri => vec![
-            (SessionStatus::Regular, at(0), at(DAILY_BREAK_START_SECONDS)),
-            (
-                SessionStatus::NoTrading,
-                at(DAILY_BREAK_START_SECONDS),
-                at(86_400),
-            ),
+            (SessionStatus::Regular, at(0), at(daily_break_start)),
+            (SessionStatus::NoTrading, at(daily_break_start), at(86_400)),
         ],
         Weekday::Sat => vec![(SessionStatus::NoTrading, at(0), at(86_400))],
     };
     Ok(segments)
+}
+
+fn is_us_daylight_time(date: NaiveDate) -> bool {
+    let noon = date
+        .and_hms_opt(12, 0, 0)
+        .expect("noon is a valid UTC time");
+    let offset = New_York
+        .offset_from_utc_datetime(&noon)
+        .fix()
+        .local_minus_utc();
+    offset == -4 * 3_600
 }
 
 fn utc_midnight(date: NaiveDate) -> Result<i64, ServiceError> {

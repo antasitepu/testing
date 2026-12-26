@@ -6,7 +6,7 @@ on:
       dataset_tag:
         description: Release tag of the Exness XAUUSD dataset in the private data repository
         required: true
-        default: dataset-exness-xauusd-20261223-v1
+        default: dataset-exness-xauusd-20261223-v2
       max_bars:
         description: Evaluated bars per timeframe (GOLD_BASELINE_MAX_BARS)
         default: "100000"
