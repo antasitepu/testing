@@ -517,17 +517,26 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
             })
         }
         // Pre-registered values, identical on every timeframe (specs of 2026-11-07).
-        PlanKind::SessionBreakout => PlanParameters::SessionBreakout(SessionBreakoutParameters {
-            range_start_minute_utc: 0,
-            range_end_minute_utc: 420,
-            decision_end_minute_utc: 720,
-            time_exit_minute_utc: 1200,
-            atr_period: 14,
-            minimum_normalized_width: Decimal::new(5, 1),
-            maximum_normalized_width: Decimal::new(2, 0),
-            target_rr: Decimal::new(2, 0),
-            minimum_entry_rr: Decimal::ONE,
-        }),
+        // On 1h the ORB grid candidate orb-rr2-entry0.8-maxw2.5 passed the
+        // validation/test gate and replaced only those two parameters.
+        PlanKind::SessionBreakout => {
+            let (maximum_normalized_width, minimum_entry_rr) = if timeframe == Timeframe::H1 {
+                (Decimal::new(25, 1), Decimal::new(8, 1))
+            } else {
+                (Decimal::new(2, 0), Decimal::ONE)
+            };
+            PlanParameters::SessionBreakout(SessionBreakoutParameters {
+                range_start_minute_utc: 0,
+                range_end_minute_utc: 420,
+                decision_end_minute_utc: 720,
+                time_exit_minute_utc: 1200,
+                atr_period: 14,
+                minimum_normalized_width: Decimal::new(5, 1),
+                maximum_normalized_width,
+                target_rr: Decimal::new(2, 0),
+                minimum_entry_rr,
+            })
+        }
         PlanKind::VolatilitySqueeze => {
             PlanParameters::VolatilitySqueeze(VolatilitySqueezeParameters {
                 bollinger_period: 20,
@@ -671,6 +680,7 @@ fn runtime_parameter_version(plan: PlanKind, target_timeframe: Timeframe) -> Str
         PlanKind::MeanReversion if matches!(target_timeframe, Timeframe::M5 | Timeframe::M15) => {
             "v2"
         }
+        PlanKind::SessionBreakout if target_timeframe == Timeframe::H1 => "v2",
         PlanKind::TrendBreakout
         | PlanKind::MeanReversion
         | PlanKind::SessionBreakout
