@@ -591,11 +591,16 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
 }
 
 /// Research candidates stay disabled in production until they pass the sealed
-/// test window and the vault. The Exness XAUUSD baseline review left only the
-/// positive full-history evidence profiles enabled until their redesign is
-/// validated.
+/// test window and the vault. SESSION_BREAKOUT 15m and 1h passed the
+/// train/validation/test gate on the session-corrected Exness XAUUSD dataset
+/// (dataset-exness-xauusd-20261223-v2) at 0.20 spread; other profiles remain
+/// disabled until their redesign is validated.
 const fn runtime_enabled(plan: PlanKind, timeframe: Timeframe) -> bool {
-    matches!((plan, timeframe), (PlanKind::TrendBreakout, Timeframe::H4))
+    matches!(
+        (plan, timeframe),
+        (PlanKind::TrendBreakout, Timeframe::H4)
+            | (PlanKind::SessionBreakout, Timeframe::M15 | Timeframe::H1)
+    )
 }
 
 fn runtime_position_management(

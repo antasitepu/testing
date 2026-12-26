@@ -1873,7 +1873,7 @@
   {
     "plan": "SESSION_BREAKOUT",
     "timeframe": "15m",
-    "enabled": false,
+    "enabled": true,
     "algorithmVersion": "SESSION_BREAKOUT-runtime-v1",
     "parameterVersion": "SESSION_BREAKOUT-15m-runtime-v1-pp1-pc1",
     "parameters": {
@@ -1953,7 +1953,7 @@
   {
     "plan": "SESSION_BREAKOUT",
     "timeframe": "1h",
-    "enabled": false,
+    "enabled": true,
     "algorithmVersion": "SESSION_BREAKOUT-runtime-v1",
     "parameterVersion": "SESSION_BREAKOUT-1h-runtime-v1-pp1-pc1",
     "parameters": {
