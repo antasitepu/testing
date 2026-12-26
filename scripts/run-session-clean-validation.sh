@@ -37,7 +37,8 @@ top_candidate() {
         }
         ($1 == "ICT" || $1 == "SMC" || $1 == "RSI" ||
          $1 == "QUASIMODO" || $1 == "TREND_BREAKOUT" ||
-         $1 == "MEAN_REVERSION") && $3 ~ /^[0-9]+$/ {
+         $1 == "MEAN_REVERSION" || $1 == "SESSION_BREAKOUT" ||
+         $1 == "VOLATILITY_SQUEEZE") && $3 ~ /^[0-9]+$/ {
             print $5 "\t" $2
         }
     ' "$log_file" | sort -t $'\t' -k1,1gr | head -n 1 | cut -f 2-

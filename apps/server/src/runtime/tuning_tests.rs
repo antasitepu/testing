@@ -9,11 +9,12 @@ use analysis_core::{
 };
 use analysis_domain::{
     CanonicalMarketSnapshot, Direction, QuasimodoParameters, ReadinessReason, RsiPlanParameters,
-    TimeframeFacts, VersionIdentity,
+    SessionBreakoutParameters, TimeframeFacts, VersionIdentity, VolatilitySqueezeParameters,
 };
 use analysis_plans::{
     IctEvaluator, MeanReversionEvaluator, PlanEvaluator, QuasimodoEvaluator, RsiEvaluator,
-    RsiV5Evaluator, SmcEvaluator, TrendBreakoutEvaluator,
+    RsiV5Evaluator, SessionBreakoutEvaluator, SmcEvaluator, TrendBreakoutEvaluator,
+    VolatilitySqueezeEvaluator,
 };
 use backtest_engine::{
     BacktestDiagnosticObservation, BacktestReplay, BacktestTrade, CandlePriceReference,
@@ -1545,6 +1546,41 @@ fn trend_mean_grid_includes_runtime_safe_candidates() {
 }
 
 #[test]
+fn orb_and_squeeze_candidates_cover_runtime_defaults_and_plan_aliases() {
+    assert_eq!(parse_tuning_plan("orb"), Some(PlanKind::SessionBreakout));
+    assert_eq!(
+        parse_tuning_plan("squeeze"),
+        Some(PlanKind::VolatilitySqueeze)
+    );
+    let orb = session_breakout_candidates();
+    assert!(orb.iter().any(|candidate| {
+        candidate.label == "orb-rr2-entry1-maxw2"
+            && matches!(
+                &candidate.parameters,
+                PlanParameters::SessionBreakout(parameters)
+                    if parameters.range_start_minute_utc == 0
+                        && parameters.range_end_minute_utc == 420
+                        && parameters.target_rr == Decimal::new(2, 0)
+                        && parameters.minimum_entry_rr == Decimal::ONE
+                        && parameters.maximum_normalized_width == Decimal::new(2, 0)
+            )
+    }));
+    let squeeze = volatility_squeeze_candidates();
+    assert!(squeeze.iter().any(|candidate| {
+        candidate.label == "squeeze-keltner1.5-bars6-rr2"
+            && matches!(
+                &candidate.parameters,
+                PlanParameters::VolatilitySqueeze(parameters)
+                    if parameters.bollinger_period == 20
+                        && parameters.bollinger_deviation == Decimal::new(2, 0)
+                        && parameters.keltner_atr_multiplier == Decimal::new(15, 1)
+                        && parameters.minimum_squeeze_bars == 6
+                        && parameters.target_rr == Decimal::new(2, 0)
+            )
+    }));
+}
+
+#[test]
 fn trend_mean_tuning_loads_higher_timeframe_only_when_trend_is_in_scope() {
     let trend = tuning_filter_from_values(Some("trend"), Some("1m"), None);
     assert_eq!(
@@ -2641,18 +2677,27 @@ async fn print_trend_mean_grid_from_database() {
         candles_by_timeframe.insert(timeframe, candles);
     }
 
-    for plan in [PlanKind::TrendBreakout, PlanKind::MeanReversion] {
+    for plan in [
+        PlanKind::TrendBreakout,
+        PlanKind::MeanReversion,
+        PlanKind::SessionBreakout,
+        PlanKind::VolatilitySqueeze,
+    ] {
         if !filter.includes_plan(plan) {
             continue;
         }
         let evaluator: Box<dyn PlanEvaluator> = match plan {
             PlanKind::TrendBreakout => Box::new(TrendBreakoutEvaluator),
             PlanKind::MeanReversion => Box::new(MeanReversionEvaluator),
+            PlanKind::SessionBreakout => Box::new(SessionBreakoutEvaluator),
+            PlanKind::VolatilitySqueeze => Box::new(VolatilitySqueezeEvaluator),
             _ => unreachable!(),
         };
         let candidates = match plan {
             PlanKind::TrendBreakout => trend_breakout_candidates(Timeframe::M1),
             PlanKind::MeanReversion => mean_reversion_candidates(),
+            PlanKind::SessionBreakout => session_breakout_candidates(),
+            PlanKind::VolatilitySqueeze => volatility_squeeze_candidates(),
             _ => unreachable!(),
         };
         let mut aggregates = std::collections::BTreeMap::<String, AggregateResult>::new();
@@ -2674,7 +2719,9 @@ async fn print_trend_mean_grid_from_database() {
                 higher_timeframe.and_then(|timeframe| candles_by_timeframe.get(&timeframe));
             let candidates = match plan {
                 PlanKind::TrendBreakout => trend_breakout_candidates(timeframe),
-                PlanKind::MeanReversion => candidates.clone(),
+                PlanKind::MeanReversion
+                | PlanKind::SessionBreakout
+                | PlanKind::VolatilitySqueeze => candidates.clone(),
                 _ => unreachable!(),
             };
             for candidate in candidates {
@@ -4268,7 +4315,8 @@ fn selected_tuning_candidate(
         PlanKind::Quasimodo => qm_candidates(),
         PlanKind::TrendBreakout => trend_breakout_candidates(timeframe),
         PlanKind::MeanReversion => mean_reversion_candidates(),
-        PlanKind::SessionBreakout | PlanKind::VolatilitySqueeze => Vec::new(),
+        PlanKind::SessionBreakout => session_breakout_candidates(),
+        PlanKind::VolatilitySqueeze => volatility_squeeze_candidates(),
     };
     candidates
         .into_iter()
@@ -4290,8 +4338,8 @@ fn all_tuning_candidates(plan: PlanKind, timeframe: Timeframe) -> Vec<Candidate>
         PlanKind::Quasimodo => qm_candidates(),
         PlanKind::TrendBreakout => trend_breakout_candidates(timeframe),
         PlanKind::MeanReversion => mean_reversion_candidates(),
-        // No grid: these plans are pre-registered and evaluated once as written.
-        PlanKind::SessionBreakout | PlanKind::VolatilitySqueeze => Vec::new(),
+        PlanKind::SessionBreakout => session_breakout_candidates(),
+        PlanKind::VolatilitySqueeze => volatility_squeeze_candidates(),
     }
 }
 
@@ -4393,6 +4441,12 @@ fn parse_tuning_plan(value: &str) -> Option<PlanKind> {
         "qm" | "quasimodo" => Some(PlanKind::Quasimodo),
         "trend" | "trend_breakout" | "trend-breakout" => Some(PlanKind::TrendBreakout),
         "mean" | "mean_reversion" | "mean-reversion" => Some(PlanKind::MeanReversion),
+        "orb" | "session" | "session_breakout" | "session-breakout" => {
+            Some(PlanKind::SessionBreakout)
+        }
+        "squeeze" | "volatility_squeeze" | "volatility-squeeze" => {
+            Some(PlanKind::VolatilitySqueeze)
+        }
         _ => None,
     }
 }
@@ -4645,6 +4699,69 @@ fn trend_breakout_candidates(timeframe: Timeframe) -> Vec<Candidate> {
                         });
                     }
                 }
+            }
+        }
+    }
+    candidates
+}
+
+fn session_breakout_candidates() -> Vec<Candidate> {
+    let mut candidates = Vec::new();
+    for target_rr in [Decimal::new(15, 1), Decimal::new(2, 0), Decimal::new(25, 1)] {
+        for minimum_entry_rr in [Decimal::new(8, 1), Decimal::new(1, 0)] {
+            for maximum_normalized_width in
+                [Decimal::new(15, 1), Decimal::new(2, 0), Decimal::new(25, 1)]
+            {
+                candidates.push(Candidate {
+                    label: format!(
+                        "orb-rr{}-entry{}-maxw{}",
+                        target_rr, minimum_entry_rr, maximum_normalized_width
+                    ),
+                    parameters: PlanParameters::SessionBreakout(SessionBreakoutParameters {
+                        range_start_minute_utc: 0,
+                        range_end_minute_utc: 420,
+                        decision_end_minute_utc: 720,
+                        time_exit_minute_utc: 1200,
+                        atr_period: 14,
+                        minimum_normalized_width: Decimal::new(5, 1),
+                        maximum_normalized_width,
+                        target_rr,
+                        minimum_entry_rr,
+                    }),
+                });
+            }
+        }
+    }
+    candidates
+}
+
+fn volatility_squeeze_candidates() -> Vec<Candidate> {
+    let mut candidates = Vec::new();
+    for keltner_atr_multiplier in [
+        Decimal::new(13, 1),
+        Decimal::new(15, 1),
+        Decimal::new(17, 1),
+    ] {
+        for minimum_squeeze_bars in [4, 6] {
+            for target_rr in [Decimal::new(15, 1), Decimal::new(2, 0), Decimal::new(25, 1)] {
+                candidates.push(Candidate {
+                    label: format!(
+                        "squeeze-keltner{}-bars{}-rr{}",
+                        keltner_atr_multiplier, minimum_squeeze_bars, target_rr
+                    ),
+                    parameters: PlanParameters::VolatilitySqueeze(VolatilitySqueezeParameters {
+                        bollinger_period: 20,
+                        bollinger_deviation: Decimal::new(2, 0),
+                        keltner_atr_multiplier,
+                        atr_period: 14,
+                        minimum_squeeze_bars,
+                        breakout_window_bars: 3,
+                        breakout_margin_atr: Decimal::new(1, 1),
+                        stop_buffer_atr: Decimal::new(5, 1),
+                        target_rr,
+                        max_bars_to_tp1: 20,
+                    }),
+                });
             }
         }
     }

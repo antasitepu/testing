@@ -29,7 +29,7 @@ test_name_for_plan() {
     case "$1" in
         ict | smc) echo print_ict_smc_grid_from_database ;;
         rsi | qm) echo print_rsi_qm_grid_from_database ;;
-        trend | mean) echo print_trend_mean_grid_from_database ;;
+        trend | mean | orb | squeeze) echo print_trend_mean_grid_from_database ;;
         *) return 1 ;;
     esac
 }

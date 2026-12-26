@@ -15,7 +15,7 @@ on:
           - walk-forward
         default: staged
       plans:
-        description: Space-separated plans for staged/grid (rsi smc trend ict qm mean)
+        description: Space-separated plans for staged/grid (rsi smc trend ict qm mean orb squeeze)
         default: rsi smc trend ict qm mean
       timeframes:
         description: Space-separated timeframes (staged supports 1m 5m 15m)
@@ -69,7 +69,7 @@ jobs:
           ((${#plans[@]} > 0)) || { echo "plans must not be empty"; exit 1; }
           for plan in "${plans[@]}"; do
             case "$plan" in
-              rsi | smc | trend | ict | qm | mean) ;;
+              rsi | smc | trend | ict | qm | mean | orb | squeeze) ;;
               *) echo "unknown plan: $plan"; exit 1 ;;
             esac
           done
