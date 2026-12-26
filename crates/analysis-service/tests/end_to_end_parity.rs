@@ -106,6 +106,7 @@ fn parameters(plan: PlanKind) -> PlanParameters {
             atr_buffer_multiplier: Decimal::ONE,
             minimum_rr: Decimal::ONE,
             max_bars_valid: 10,
+            block_counter_htf: false,
         }),
         PlanKind::SessionBreakout => PlanParameters::SessionBreakout(SessionBreakoutParameters {
             range_start_minute_utc: 0,

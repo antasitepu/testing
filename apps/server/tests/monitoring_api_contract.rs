@@ -687,6 +687,7 @@ async fn runtime_scalping_dashboard_reports_locked_profiles_journal_and_live_aud
                 atr_buffer_multiplier: Decimal::new(5, 2),
                 minimum_rr: Decimal::new(8, 1),
                 max_bars_valid: 10,
+                block_counter_htf: false,
             }),
             required_timeframes: vec![Timeframe::M15],
             minimum_history_bars: 200,

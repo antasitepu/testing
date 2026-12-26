@@ -253,6 +253,13 @@ pub struct MeanReversionParameters {
     pub atr_buffer_multiplier: Decimal,
     pub minimum_rr: Decimal,
     pub max_bars_valid: i32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub block_counter_htf: bool,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// Session Opening Range Breakout (`docs/superpowers/specs/2026-11-07-session-opening-range-breakout-plan-design.md`).

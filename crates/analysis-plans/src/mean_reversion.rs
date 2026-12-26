@@ -11,8 +11,9 @@ use crate::{
 use analysis_domain::MaterializedProfile;
 use analysis_domain::{
     CanonicalMarketSnapshot, Direction, DirectiveKind, ExecutionInstruction, FactId, FactKind,
-    ManagementDirective, MeanReversionParameters, PlanFeedback, PlanKind, PreEntryValidation,
-    ReferenceLevel, SetupState, SignalDefinition, SignalEvent, SignalEventKind, TradeState,
+    HtfAlignment, ManagementDirective, MeanReversionParameters, PlanFeedback, PlanKind,
+    PreEntryValidation, ReferenceLevel, SetupState, SignalDefinition, SignalEvent, SignalEventKind,
+    TradeState,
 };
 use market_domain::Timeframe;
 use rust_decimal::Decimal;
@@ -284,6 +285,14 @@ fn find_setup(
     ];
     for (direction, mut sequence) in candidates {
         if sequence.is_empty() {
+            continue;
+        }
+        if parameters.block_counter_htf
+            && matches!(
+                htf_context(snapshot, direction, None).alignment,
+                HtfAlignment::Counter
+            )
+        {
             continue;
         }
         sequence.reverse();

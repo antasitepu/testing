@@ -4678,6 +4678,7 @@ fn mean_reversion_candidates() -> Vec<Candidate> {
                                 atr_buffer_multiplier,
                                 minimum_rr,
                                 max_bars_valid: 10,
+                                block_counter_htf: false,
                             }),
                         });
                     }

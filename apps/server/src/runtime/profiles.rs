@@ -394,7 +394,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 max_bars_valid: 10,
                 max_structure_age_bars,
                 max_entry_distance_atr,
-                min_head_shoulder_atr_fraction: Decimal::new(25, 2),
+                min_head_shoulder_atr_fraction: Decimal::new(5, 1),
             })
         }
         PlanKind::TrendBreakout => {
@@ -510,6 +510,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 atr_buffer_multiplier,
                 minimum_rr,
                 max_bars_valid: 10,
+                block_counter_htf: true,
             })
         }
         // Pre-registered values, identical on every timeframe (specs of 2026-11-07).

@@ -63,6 +63,7 @@ fn profile() -> MaterializedProfile {
             atr_buffer_multiplier: Decimal::new(2, 1),
             minimum_rr: Decimal::ONE,
             max_bars_valid: 5,
+            block_counter_htf: false,
         }),
         required_timeframes: Vec::new(),
         minimum_history_bars: 100,
