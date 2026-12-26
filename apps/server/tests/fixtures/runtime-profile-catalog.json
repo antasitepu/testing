@@ -1189,6 +1189,7 @@
         "minimumAdx": "20",
         "reentryLock": false,
         "targetRr": "2",
+        "thesisConfirmationBars": 2,
         "trailingActivationR": "0.75"
       }
     },
@@ -1234,6 +1235,7 @@
         "minimumAdx": "20",
         "reentryLock": false,
         "targetRr": "1.5",
+        "thesisConfirmationBars": 2,
         "trailingActivationR": "0.75"
       }
     },
@@ -1278,6 +1280,7 @@
         "initialStopAtrMultiplier": "2",
         "minimumAdx": "20",
         "targetRr": "2",
+        "thesisConfirmationBars": 2,
         "trailingActivationR": "0.75"
       }
     },
@@ -1322,6 +1325,7 @@
         "initialStopAtrMultiplier": "2",
         "minimumAdx": "25",
         "targetRr": "2",
+        "thesisConfirmationBars": 2,
         "trailingActivationR": "1"
       }
     },
@@ -1366,6 +1370,7 @@
         "initialStopAtrMultiplier": "2",
         "minimumAdx": "25",
         "targetRr": "1.5",
+        "thesisConfirmationBars": 2,
         "trailingActivationR": "0.75"
       }
     },
@@ -1410,6 +1415,7 @@
         "initialStopAtrMultiplier": "1.5",
         "minimumAdx": "20",
         "targetRr": "2",
+        "thesisConfirmationBars": 2,
         "trailingActivationR": "0.75"
       }
     },
@@ -1454,6 +1460,7 @@
         "initialStopAtrMultiplier": "2",
         "minimumAdx": "25",
         "targetRr": "2",
+        "thesisConfirmationBars": 2,
         "trailingActivationR": "1"
       }
     },

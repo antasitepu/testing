@@ -1,9 +1,9 @@
 use crate::common::{
     SharedTradeState, TargetExtensionRequest, apply_shared_trade_feedback, decimal_fact,
     deterministic_uuid, empty_evaluation, evidence, htf_context, immutable_extension_target,
-    materialize_execution_plan, shared_profit_protection_directive,
-    shared_target_extension_directive, shared_thesis_invalidation_directive,
-    shared_trade_state_from_value, store_shared_trade_state, typed_facts,
+    management_directive, materialize_execution_plan, shared_profit_protection_directive,
+    shared_target_extension_directive, shared_trade_state_from_value, store_shared_trade_state,
+    typed_facts,
 };
 use crate::{
     CandidateDecision, PlanError, PlanEvaluation, PlanEvaluator, PlanRuntimeState, append_event,
@@ -648,7 +648,9 @@ fn manage_active(
             "TREND_OPPOSITE_BREAKOUT_FILTER_FAILED",
         );
     }
-    if let Some(directive) = shared_thesis_invalidation_directive(&mut state, snapshot)? {
+    if let Some(directive) =
+        trend_thesis_invalidation_directive(&mut state, snapshot, parameters, &mut internal)?
+    {
         store_shared_trade_state(&mut state, &internal)?;
         return Ok(PlanEvaluation {
             next_state: state,
@@ -658,6 +660,7 @@ fn manage_active(
             rejected_candidates: Vec::new(),
         });
     }
+    store_shared_trade_state(&mut state, &internal)?;
     let Some(entry_price) = internal.entry_price else {
         return Ok(empty_evaluation(state));
     };
@@ -770,6 +773,54 @@ fn manage_active(
     }
     store_shared_trade_state(&mut state, &internal)?;
     Ok(empty_evaluation(state))
+}
+
+fn trend_thesis_invalidation_directive(
+    state: &mut PlanRuntimeState,
+    snapshot: &CanonicalMarketSnapshot,
+    parameters: &TrendBreakoutParameters,
+    internal: &mut SharedTradeState,
+) -> Result<Option<ManagementDirective>, PlanError> {
+    if state.trade_state != TradeState::Open {
+        return Ok(None);
+    }
+    let Some(signal) = state.active_signal.clone() else {
+        return Ok(None);
+    };
+    let Some(plan) = signal.execution_plan.as_ref() else {
+        return Ok(None);
+    };
+    let Some(latest_close) = decimal_fact(snapshot, FactKind::MarketClose)? else {
+        return Ok(None);
+    };
+    let invalid = match signal.direction {
+        Direction::Buy => latest_close < plan.thesis_invalidation,
+        Direction::Sell => latest_close > plan.thesis_invalidation,
+        Direction::None => false,
+    };
+    if !invalid {
+        internal.thesis_breach_count = 0;
+        internal.thesis_breach_evaluated_at = None;
+        return Ok(None);
+    }
+    let evaluated = snapshot.evaluated_closed_candle_time;
+    if internal.thesis_breach_evaluated_at != Some(evaluated) {
+        internal.thesis_breach_count = internal.thesis_breach_count.saturating_add(1);
+        internal.thesis_breach_evaluated_at = Some(evaluated);
+    }
+    if internal.thesis_breach_count < parameters.thesis_confirmation_bars {
+        return Ok(None);
+    }
+    state.trade_health = execution_domain::TradeHealth::Invalid;
+    management_directive(
+        state,
+        &signal,
+        evaluated,
+        DirectiveKind::EmergencyExit,
+        None,
+        "TREND_THESIS_INVALIDATED",
+    )
+    .map(Some)
 }
 
 fn trend_trailing_activation_r(

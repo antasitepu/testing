@@ -462,6 +462,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 // Spec 2026-11-19 Trend re-entry lock: rejected on 1m and 5m.
                 reentry_lock: !matches!(timeframe, Timeframe::M1 | Timeframe::M5),
                 thesis_buffer_atr: Decimal::ZERO,
+                thesis_confirmation_bars: 2,
             })
         }
         PlanKind::MeanReversion => {

@@ -615,6 +615,14 @@ pub(crate) struct SharedTradeState {
     pub adverse_close_count: u32,
     pub profit_exit_requested_at: Option<i64>,
     pub new_mfe_on_last_close: bool,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub thesis_breach_count: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thesis_breach_evaluated_at: Option<i64>,
+}
+
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 pub(crate) fn shared_trade_state_from_value(value: &Value) -> Result<SharedTradeState, PlanError> {

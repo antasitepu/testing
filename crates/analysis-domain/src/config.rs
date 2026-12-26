@@ -196,11 +196,25 @@ pub struct TrendBreakoutParameters {
     /// Extra distance below/above the breakout level for thesis invalidation.
     #[serde(default, skip_serializing_if = "is_zero_decimal")]
     pub thesis_buffer_atr: Decimal,
+    /// Consecutive closed candles beyond the thesis level before emergency exit.
+    #[serde(
+        default = "one_confirmation_bar",
+        skip_serializing_if = "is_one_confirmation_bar"
+    )]
+    pub thesis_confirmation_bars: u32,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_zero_decimal(value: &Decimal) -> bool {
     value.is_zero()
+}
+
+fn one_confirmation_bar() -> u32 {
+    1
+}
+
+fn is_one_confirmation_bar(value: &u32) -> bool {
+    *value == 1
 }
 
 fn enabled() -> bool {
@@ -467,6 +481,9 @@ impl PlanParameters {
                 ])?;
                 if parameters.thesis_buffer_atr < Decimal::ZERO {
                     return Err(PlanParameterError::InvalidRange);
+                }
+                if parameters.thesis_confirmation_bars == 0 {
+                    return Err(PlanParameterError::NonPositiveConfirmationCount);
                 }
                 positive_decimals(&[
                     parameters.minimum_adx,

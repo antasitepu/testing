@@ -91,6 +91,7 @@ fn parameters(plan: PlanKind) -> PlanParameters {
             chandelier_atr_multiplier: Decimal::ONE,
             reentry_lock: true,
             thesis_buffer_atr: Decimal::ZERO,
+            thesis_confirmation_bars: 1,
         }),
         PlanKind::MeanReversion => PlanParameters::MeanReversion(MeanReversionParameters {
             bollinger_period: 20,
