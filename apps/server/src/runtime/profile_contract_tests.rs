@@ -83,10 +83,7 @@ fn research_plans_are_disabled_in_production() {
     for entry in catalog.entries() {
         let enabled = matches!(
             (entry.plan, entry.timeframe),
-            (
-                PlanKind::TrendBreakout,
-                Timeframe::H1 | Timeframe::H4 | Timeframe::D1
-            ) | (PlanKind::Ict, Timeframe::M30)
+            (PlanKind::TrendBreakout, Timeframe::H4)
         );
         assert_eq!(
             entry.enabled, enabled,

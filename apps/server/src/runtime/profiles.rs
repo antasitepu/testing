@@ -589,13 +589,7 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
 /// positive full-history evidence profiles enabled until their redesign is
 /// validated.
 const fn runtime_enabled(plan: PlanKind, timeframe: Timeframe) -> bool {
-    matches!(
-        (plan, timeframe),
-        (
-            PlanKind::TrendBreakout,
-            Timeframe::H1 | Timeframe::H4 | Timeframe::D1
-        ) | (PlanKind::Ict, Timeframe::M30)
-    )
+    matches!((plan, timeframe), (PlanKind::TrendBreakout, Timeframe::H4))
 }
 
 fn runtime_position_management(

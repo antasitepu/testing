@@ -131,7 +131,7 @@
   {
     "plan": "ICT",
     "timeframe": "30m",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "ICT-runtime-v8",
     "parameterVersion": "ICT-30m-runtime-v4-pp1-pc1",
     "parameters": {
@@ -1350,7 +1350,7 @@
   {
     "plan": "TREND_BREAKOUT",
     "timeframe": "1h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "TREND_BREAKOUT-runtime-v5",
     "parameterVersion": "TREND_BREAKOUT-1h-runtime-v2-pp1-pc1",
     "parameters": {
@@ -1438,7 +1438,7 @@
   {
     "plan": "TREND_BREAKOUT",
     "timeframe": "1d",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "TREND_BREAKOUT-runtime-v5",
     "parameterVersion": "TREND_BREAKOUT-1d-runtime-v1-pp1-pc1",
     "parameters": {
