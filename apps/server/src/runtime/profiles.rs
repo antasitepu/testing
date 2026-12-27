@@ -429,11 +429,13 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                     Decimal::new(2, 0),
                     Decimal::new(75, 2),
                 ),
+                // On 1h the grid candidate trend-htfon-adx20-stop2-rr2-trail0.75
+                // passed the validation/test gate on the Exness XAUUSD dataset.
                 Timeframe::H1 => (
-                    None,
-                    Decimal::new(25, 0),
+                    higher_timeframe,
+                    Decimal::new(20, 0),
                     Decimal::new(2, 0),
-                    Decimal::new(15, 1),
+                    Decimal::new(2, 0),
                     Decimal::new(75, 2),
                 ),
                 Timeframe::H4 => (
@@ -600,14 +602,14 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
 }
 
 /// Research candidates stay disabled in production until they pass the sealed
-/// test window and the vault. SESSION_BREAKOUT 15m and 1h passed the
-/// train/validation/test gate on the session-corrected Exness XAUUSD dataset
-/// (dataset-exness-xauusd-20261223-v2) at 0.20 spread; other profiles remain
-/// disabled until their redesign is validated.
+/// test window and the vault. SESSION_BREAKOUT 15m and 1h and TREND_BREAKOUT 1h
+/// passed the train/validation/test gate on the session-corrected Exness XAUUSD
+/// dataset (dataset-exness-xauusd-20261223-v2) at 0.20 spread; other profiles
+/// remain disabled until their redesign is validated.
 const fn runtime_enabled(plan: PlanKind, timeframe: Timeframe) -> bool {
     matches!(
         (plan, timeframe),
-        (PlanKind::TrendBreakout, Timeframe::H4)
+        (PlanKind::TrendBreakout, Timeframe::H1 | Timeframe::H4)
             | (PlanKind::SessionBreakout, Timeframe::M15 | Timeframe::H1)
     )
 }
@@ -663,13 +665,18 @@ fn runtime_parameter_version(plan: PlanKind, target_timeframe: Timeframe) -> Str
         }
         PlanKind::Smc => "v2",
         PlanKind::Ict => "v2",
-        PlanKind::TrendBreakout if matches!(target_timeframe, Timeframe::M1 | Timeframe::M5) => {
+        PlanKind::TrendBreakout
+            if matches!(
+                target_timeframe,
+                Timeframe::M1 | Timeframe::M5 | Timeframe::H1
+            ) =>
+        {
             "v3"
         }
         PlanKind::TrendBreakout
             if matches!(
                 target_timeframe,
-                Timeframe::M15 | Timeframe::M30 | Timeframe::H1 | Timeframe::H4
+                Timeframe::M15 | Timeframe::M30 | Timeframe::H4
             ) =>
         {
             "v2"

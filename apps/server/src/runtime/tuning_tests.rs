@@ -767,11 +767,11 @@ fn default_runtime_profile_uses_long_run_viable_trend_parameters() {
         ),
         (
             Timeframe::H1,
-            "TREND_BREAKOUT-1h-runtime-v2-pp1-pc1",
-            None,
-            Decimal::new(25, 0),
+            "TREND_BREAKOUT-1h-runtime-v3-pp1-pc1",
+            Some(Timeframe::H4),
+            Decimal::new(20, 0),
             Decimal::new(2, 0),
-            Decimal::new(15, 1),
+            Decimal::new(2, 0),
             Decimal::new(75, 2),
         ),
         (
