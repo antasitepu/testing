@@ -45,7 +45,12 @@ fn production_defaults_are_loopback_and_use_exness_xauusd() {
         config.session_history.policy_version,
         "commodity-session-policy-v2"
     );
-    assert_eq!(config.range_forecast_model, None);
+    assert_eq!(
+        config.range_forecast_model,
+        Some(std::path::PathBuf::from(
+            "models/range-forecast-xauusd-15m-vol-v1.json"
+        ))
+    );
     assert_eq!(
         config.macro_events,
         std::path::PathBuf::from("config/macro-events.json")

@@ -1,9 +1,10 @@
 """Freeze a vol-v1 HAR_RANGE_SEASONAL fit for display in the app.
 
-Only a pair that passed the test on the screening symbol (XAUUSD) and on the
-confirmation symbol (XAUUSDT) is exported, with the train-window coefficients and
-profile exactly as the confirmation run printed them. The model file stays in the
-private repository (research/ is not in the public allowlist).
+Legacy fits require the pair to pass the test on XAUUSD and XAUUSDT. The Exness
+fit uses the single XAUUSD symbol: the same log must show a passing validation
+and test against ATR14_CAL. In both cases the train-window coefficients and
+profile are exported exactly as the run printed them. The model file stays in
+the private repository (research/ is not in the public allowlist).
 
 Usage: python3 -m scripts.research.export_range_model LOG --timeframe 15m [--out PATH]
 """
@@ -17,8 +18,13 @@ import sys
 from pathlib import Path
 
 from scripts.research.summarize_baseline import DEFAULT_LEDGER, ROOT, read_text
-from scripts.research.summarize_edge import read_ledger
-from scripts.research.summarize_volatility import SCREENING_SYMBOL_OF, pair_key
+from scripts.research.summarize_edge import read_ledger, threshold
+from scripts.research.summarize_volatility import (
+    SCREENING_SYMBOL_OF,
+    assess,
+    pair_key,
+    passes,
+)
 
 MODEL = "HAR_RANGE_SEASONAL"
 BASELINE = "ATR14_CAL"
@@ -30,34 +36,91 @@ class NotConfirmed(ValueError):
 
 
 def build_model(log: Path, timeframe: str, ledger: Path) -> dict:
-    lines, profile = {}, None
+    lines: dict[tuple[str, str], dict] = {}
+    profile = None
     for text in read_text(log).splitlines():
         if text.startswith("VOL_CASE,"):
             line = json.loads(text.split(",", 1)[1])
-            if line["timeframe"] == timeframe and line["window"] == "train":
-                lines[line["model"]] = line
+            if line["timeframe"] == timeframe:
+                lines[(line["model"], line["window"])] = line
         elif text.startswith("VOL_PROFILE,"):
             line = json.loads(text.split(",", 1)[1])
             if line["timeframe"] == timeframe:
                 profile = line
-    model, baseline = lines.get(MODEL), lines.get(BASELINE)
+    model = lines.get((MODEL, "train"))
+    baseline = lines.get((BASELINE, "train"))
     if not (model and baseline and profile):
         raise ValueError(f"{log.name} has no {MODEL}/{BASELINE} train fit or profile for {timeframe}")
-    symbol = model["symbol"]
-    screening = SCREENING_SYMBOL_OF.get(symbol)
-    if screening is None:
-        raise NotConfirmed(f"{symbol} is not a confirmation symbol")
-    passed = {
-        event["pair"]
-        for event in read_ledger(ledger)
-        if event.get("event") == "vol-test" and event.get("passed")
-    }
-    for checked in (screening, symbol):
-        pair = pair_key(timeframe, MODEL, VERSION, symbol=checked)
-        if pair not in passed:
-            raise NotConfirmed(f"{pair} has no passing vol-test event")
     if model["status"] != "OK" or baseline["status"] != "OK":
         raise ValueError("train fit is not OK")
+    symbol = model["symbol"]
+    screening = SCREENING_SYMBOL_OF.get(symbol)
+    provenance = {
+        "log": log.name,
+        "logSha256": hashlib.sha256(log.read_bytes()).hexdigest(),
+        "fitWindow": "train",
+    }
+    events = read_ledger(ledger)
+    if screening is not None:
+        passed = {
+            event["pair"]
+            for event in events
+            if event.get("event") == "vol-test" and event.get("passed")
+        }
+        for checked in (screening, symbol):
+            pair = pair_key(timeframe, MODEL, VERSION, symbol=checked)
+            if pair not in passed:
+                raise NotConfirmed(f"{pair} has no passing vol-test event")
+        provenance["passedTests"] = [
+            pair_key(timeframe, MODEL, VERSION, symbol=screening),
+            pair_key(timeframe, MODEL, VERSION, symbol=symbol),
+        ]
+    elif symbol == "XAUUSD":
+        # Exness migrated the only research symbol to XAUUSD, so the legacy
+        # two-symbol confirmation cannot apply. Require the same log's
+        # validation and test MSE reductions and Diebold-Mariano p values.
+        validation = assess(
+            lines.get((BASELINE, "validation")),
+            lines.get((MODEL, "validation")),
+        )
+        test = assess(
+            lines.get((BASELINE, "test")),
+            lines.get((MODEL, "test")),
+        )
+        scored_pairs = {
+            event["pair"] for event in events if event.get("event") == "vol-score"
+        }
+        if validation is None or test is None:
+            raise NotConfirmed("Exness log has no usable validation/test lines")
+        validation_limit = threshold(len(scored_pairs))
+        test_limit = threshold(1)
+        if not passes(validation["reduction"], validation["p"], validation_limit):
+            raise NotConfirmed(
+                f"Exness {timeframe} validation did not pass the vol-v1 rule"
+            )
+        if not passes(test["reduction"], test["p"], test_limit):
+            raise NotConfirmed(f"Exness {timeframe} test did not pass the vol-v1 rule")
+        provenance.update(
+            {
+                "passedTests": [
+                    f"{symbol}:VOL:{MODEL}@{VERSION}|{timeframe}:validation+test",
+                    f"{symbol}:VOL:{MODEL}@{VERSION}|{timeframe}:exness",
+                ],
+                "validationReduction": validation["reduction"],
+                "validationP": validation["p"],
+                "testReduction": test["reduction"],
+                "testP": test["p"],
+                "disclosure": (
+                    "XAUUSD test window was opened once before for vol-v1 on the "
+                    "legacy spot dataset; this model is refitted on Exness XAUUSD"
+                ),
+            }
+        )
+    else:
+        raise NotConfirmed(f"{symbol} is not a confirmation symbol")
+    provenance["spec"] = (
+        "docs/superpowers/specs/2026-11-08-gold-range-forecast-benchmark-design.md"
+    )
     return {
         "volVersion": VERSION,
         "model": MODEL,
@@ -67,16 +130,7 @@ def build_model(log: Path, timeframe: str, ledger: Path) -> dict:
         "coefficients": model["coefficients"],
         "baselineCoefficients": baseline["coefficients"],
         "profile": profile["profile"],
-        "provenance": {
-            "log": log.name,
-            "logSha256": hashlib.sha256(log.read_bytes()).hexdigest(),
-            "fitWindow": "train",
-            "passedTests": [
-                pair_key(timeframe, MODEL, VERSION, symbol=screening),
-                pair_key(timeframe, MODEL, VERSION, symbol=symbol),
-            ],
-            "spec": "docs/superpowers/specs/2026-11-08-gold-range-forecast-benchmark-design.md",
-        },
+        "provenance": provenance,
     }
 
 

@@ -15,6 +15,8 @@ const DEFAULT_ANALYSIS_LEASE_SECONDS: u16 = 30;
 const DEFAULT_ANALYSIS_BARRIER_GRACE_SECONDS: u16 = 10;
 const DEFAULT_BACKTEST_MAX_CONCURRENT_RUNS: u16 = 1;
 const DEFAULT_SESSION_OVERRIDES_PATH: &str = "config/commodity-session-overrides.json";
+/// Shipped in every release by `deploy/release.sh` from the private `research/models`.
+const DEFAULT_RANGE_FORECAST_MODEL_PATH: &str = "models/range-forecast-xauusd-15m-vol-v1.json";
 /// Shipped in every release by `deploy/release.sh`.
 const DEFAULT_MACRO_EVENTS_PATH: &str = "config/macro-events.json";
 const DEFAULT_SESSION_POLICY_VERSION: &str = "commodity-session-policy-v2";
@@ -213,7 +215,8 @@ impl AppConfig {
                 .get("RANGE_FORECAST_MODEL_PATH")
                 .map(|value| value.trim())
             {
-                None | Some("" | "off") => None,
+                None => Some(PathBuf::from(DEFAULT_RANGE_FORECAST_MODEL_PATH)),
+                Some("" | "off") => None,
                 Some(path) => Some(PathBuf::from(path)),
             },
             macro_events: PathBuf::from(value_or(

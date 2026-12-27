@@ -83,6 +83,66 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(len(model["profile"]), 96)
         self.assertEqual(model["provenance"]["fitWindow"], "train")
 
+    def test_exness_xauusd_single_symbol_requires_passing_validation_and_test(self):
+        def exness_case(model, window, mse, daily=None):
+            value = {
+                "volVersion": "vol-v1",
+                "symbol": "XAUUSD",
+                "timeframe": "15m",
+                "model": model,
+                "window": window,
+                "status": "OK",
+                "horizonBars": 24,
+                "coefficients": [1.1, 0.5, 0.3, 0.1, 1.0],
+                "mse": mse,
+                "origins": 100,
+            }
+            if daily is not None:
+                value["dailyLossDiff"] = daily
+            return "VOL_CASE," + json.dumps(value)
+
+        positive_daily = [0.1 + 0.001 * i for i in range(30)]
+        lines = [
+            exness_case("ATR14_CAL", "train", 1.0),
+            exness_case("HAR_RANGE_SEASONAL", "train", 0.8),
+            exness_case("ATR14_CAL", "validation", 1.0, [0.0] * 30),
+            exness_case("HAR_RANGE_SEASONAL", "validation", 0.7, positive_daily),
+            exness_case("ATR14_CAL", "test", 1.0, [0.0] * 30),
+            exness_case("HAR_RANGE_SEASONAL", "test", 0.7, positive_daily),
+            "VOL_PROFILE,"
+            + json.dumps(
+                {
+                    "symbol": "XAUUSD",
+                    "timeframe": "15m",
+                    "volVersion": "vol-v1",
+                    "profile": [1.0] * 96,
+                }
+            ),
+        ]
+        self.log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self.write_ledger(
+            {
+                "event": "vol-score",
+                "pair": "XAUUSD:VOL:HAR_RANGE_SEASONAL@vol-v1|15m",
+            }
+        )
+        code, output = self.run_main()
+        self.assertEqual(code, 0, output)
+        model = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual(model["symbol"], "XAUUSD")
+        self.assertIn("validationReduction", model["provenance"])
+
+        failing = lines.copy()
+        failing[5] = exness_case(
+            "HAR_RANGE_SEASONAL", "test", 1.05, [0.0] * 30
+        )
+        self.out.unlink()
+        self.log.write_text("\n".join(failing) + "\n", encoding="utf-8")
+        code, output = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("test did not pass", output)
+        self.assertFalse(self.out.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
