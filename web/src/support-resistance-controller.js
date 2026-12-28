@@ -34,7 +34,6 @@ export class SupportResistanceController {
     this.onChange = onChange ?? (() => this.render());
     this.AbortControllerClass = AbortControllerClass;
     this.zones = [];
-    this.latestPrice = null;
     this.abort = null;
     this.pending = Promise.resolve();
     this.visible = readStorageItem(storage, SUPPORT_RESISTANCE_VISIBLE_KEY) !== "false";
@@ -80,10 +79,6 @@ export class SupportResistanceController {
     return this.pending;
   }
 
-  setLatestPrice(price) {
-    this.latestPrice = price;
-  }
-
   clear() {
     this.zones = [];
   }
@@ -92,7 +87,6 @@ export class SupportResistanceController {
     this.renderer.render({
       timeframe: this.activeTimeframe(),
       zones: this.zones,
-      latestPrice: this.latestPrice,
       visible: this.visible,
       marketTimeframes: this.marketTimeframes(),
       includeHigherTimeframes: this.includeHigherTimeframes

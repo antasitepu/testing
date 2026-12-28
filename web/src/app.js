@@ -137,22 +137,9 @@ const controller = new MarketChartController({
   toChartCandle,
   shouldAcceptLiveChartUpdate: () =>
     !replayRef.current || replayRef.current.acceptLiveChartUpdate(),
-  onCandleUpdate: (_type, interval, candle) => {
-    if (interval === timeframe.value) {
-      // Freeze S/R paint while replay owns the chart (state/metrics can still move).
-      if (!replayRef.current || replayRef.current.acceptLiveChartUpdate()) {
-        supportResistance.setLatestPrice(candle.close);
-        supportResistance.render();
-      }
-    }
-  },
   onActiveCandle: (interval, candle) => {
     if (interval === timeframe.value) {
       candleCountdown.setActiveCandle(interval, candle);
-      if (!replayRef.current || replayRef.current.acceptLiveChartUpdate()) {
-        supportResistance.setLatestPrice(candle.close);
-        supportResistance.render();
-      }
     }
   },
   onStatus: renderStatus,
@@ -451,7 +438,6 @@ async function switchTimeframe(interval) {
     controller,
     replay,
     clearSupportResistance: () => {
-      supportResistance.setLatestPrice(null);
       supportResistance.clear();
     },
     renderMonitoringUi,

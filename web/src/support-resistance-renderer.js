@@ -12,14 +12,12 @@ export class SupportResistanceRenderer {
   constructor(adapter) {
     this.adapter = adapter;
     this.owned = new Map();
-    this.invalidated = new Set();
   }
 
   render({
     timeframe,
     zones = [],
     visible = true,
-    latestPrice = null,
     marketTimeframes = [],
     includeHigherTimeframes = false
   }) {
@@ -36,13 +34,6 @@ export class SupportResistanceRenderer {
           includeHigherTimeframes
         })
       ) {
-        continue;
-      }
-      if (this.invalidated.has(zone.zoneId)) {
-        continue;
-      }
-      if (breaksOuterBound(zone, latestPrice)) {
-        this.invalidated.add(zone.zoneId);
         continue;
       }
       const handle = this.adapter.createPriceZone({
@@ -71,30 +62,4 @@ export class SupportResistanceRenderer {
 function supportResistanceLabel(zone, activeTimeframe) {
   const label = zone.kind === "SUPPORT" ? "Support" : "Resistance";
   return zone.timeframe === activeTimeframe ? label : `${zone.timeframe} ${label}`;
-}
-
-function breaksOuterBound(zone, latestPrice) {
-  if (
-    latestPrice === null ||
-    latestPrice === undefined ||
-    String(latestPrice).trim() === ""
-  ) {
-    return false;
-  }
-  const price = Number(latestPrice);
-  if (!Number.isFinite(price)) {
-    return false;
-  }
-  const low = Number(zone.low);
-  const high = Number(zone.high);
-  if (!Number.isFinite(low) || !Number.isFinite(high)) {
-    return false;
-  }
-  if (zone.kind === "SUPPORT") {
-    return price < low;
-  }
-  if (zone.kind === "RESISTANCE") {
-    return price > high;
-  }
-  return false;
 }

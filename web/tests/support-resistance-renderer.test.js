@@ -60,37 +60,21 @@ test("clears previous zones and respects visibility", () => {
   assert.equal(chart.created.length, 2);
 });
 
-test("invalidates active zones immediately when live price breaks the outer bound", () => {
+test("renders zones from the latest server refresh and drops removed zones", () => {
   const chart = adapter();
   const renderer = new SupportResistanceRenderer(chart);
   const support = zone("support-1", "SUPPORT", "1m", "4080", "4082");
   const resistance = zone("resistance-1", "RESISTANCE", "1m", "4090", "4092");
 
-  renderer.render({ timeframe: "1m", zones: [support, resistance], latestPrice: 4081 });
+  renderer.render({ timeframe: "1m", zones: [support, resistance] });
   assert.deepEqual(chart.created.map((item) => item.id), ["support-1", "resistance-1"]);
 
-  renderer.render({ timeframe: "1m", zones: [support, resistance], latestPrice: 4079.99 });
-  assert.deepEqual(chart.created.map((item) => item.id), [
-    "support-1",
-    "resistance-1",
-    "resistance-1"
-  ]);
-
-  renderer.render({ timeframe: "1m", zones: [support, resistance], latestPrice: 4081 });
-  assert.deepEqual(chart.created.map((item) => item.id), [
-    "support-1",
-    "resistance-1",
-    "resistance-1",
-    "resistance-1"
-  ]);
-
-  renderer.render({ timeframe: "1m", zones: [support, resistance], latestPrice: 4092.01 });
-  assert.deepEqual(chart.created.map((item) => item.id), [
-    "support-1",
-    "resistance-1",
-    "resistance-1",
-    "resistance-1"
-  ]);
+  renderer.render({ timeframe: "1m", zones: [resistance] });
+  assert.equal(chart.removed.length, 2);
+  assert.deepEqual(
+    chart.created.slice(-1).map((item) => item.id),
+    ["resistance-1"]
+  );
 });
 
 test("can include higher timeframe zones with timeframe-aware labels", () => {

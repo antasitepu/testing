@@ -4,9 +4,8 @@ use crate::{
         SyncStatusDto,
     },
     range_forecast::RangeForecastDto,
-    runtime::build_facts,
     state::AppState,
-    support_resistance::{SupportResistanceZoneDto, active_zones_from_facts},
+    support_resistance::{SupportResistanceZoneDto, detect_support_resistance_zones},
 };
 use analysis_core::calculate_rsi;
 use axum::{
@@ -197,12 +196,12 @@ async fn support_resistance(
     if candles.is_empty() {
         return Ok(Json(Vec::new()));
     }
-    let facts = build_facts(&candles).map_err(|error| ApiError {
+    let zones = detect_support_resistance_zones(&candles, limit).map_err(|message| ApiError {
         status: StatusCode::SERVICE_UNAVAILABLE,
         code: "analysis_unavailable",
-        message: error.to_string(),
+        message,
     })?;
-    Ok(Json(active_zones_from_facts(&facts, &candles, limit)))
+    Ok(Json(zones))
 }
 
 async fn rsi_metrics(
