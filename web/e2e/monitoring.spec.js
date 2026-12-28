@@ -53,6 +53,26 @@ for (const viewport of [
   });
 }
 
+test("left chart cards can be hidden and restored", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator("#live-status")).toHaveText("READY");
+  const toggle = page.locator("#chart-cards-toggle");
+  const cards = page.locator(".chart-left-stack");
+  await expect(cards).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+  await toggle.click();
+  await expect(cards).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+  await page.reload();
+  await expect(page.locator("#live-status")).toHaveText("READY");
+  await expect(cards).toBeHidden();
+  await toggle.click();
+  await expect(cards).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+});
+
 test("plans drawer shows six plans, persists visibility, and keeps chart state", async ({
   page,
   request

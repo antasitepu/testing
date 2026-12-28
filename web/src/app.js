@@ -13,6 +13,7 @@ import { activeOverlayCount } from "./active-overlays.js";
 import * as authApi from "./auth-api.js";
 import { ensureSignedIn, watchSession } from "./auth-gate.js";
 import { CandleCountdown } from "./candle-countdown.js";
+import { ChartCardsVisibility } from "./chart-cards-visibility.js";
 import { createCandleChart } from "./chart.js";
 import { DrawerController } from "./drawer-controller.js";
 import { shouldDismissDrawers } from "./drawer-dismissal.js";
@@ -90,6 +91,7 @@ const candleCountdownOutput = document.createElement("output");
 const supportResistanceButton = document.createElement("button");
 const supportResistanceHtfButton = document.createElement("button");
 const bollingerButton = document.createElement("button");
+const chartCardsButton = document.createElement("button");
 const plansButton = document.createElement("button");
 const monitoringButton = document.createElement("button");
 const toastRegion = document.createElement("output");
@@ -185,7 +187,16 @@ bollingerButton.addEventListener("click", () => {
   bollingerButton.dataset.active = String(visible);
   bollingerButton.setAttribute("aria-pressed", String(visible));
 });
-drawerControls.append(supportResistanceButton, supportResistanceHtfButton, bollingerButton);
+chartCardsButton.type = "button";
+chartCardsButton.id = "chart-cards-toggle";
+chartCardsButton.className = "chart-toggle";
+chartCardsButton.textContent = "Cards";
+drawerControls.append(
+  supportResistanceButton,
+  supportResistanceHtfButton,
+  bollingerButton,
+  chartCardsButton
+);
 plansButton.type = "button";
 plansButton.className = "drawer-toggle";
 plansButton.title = "Plans";
@@ -207,6 +218,10 @@ historyPanel.id = "history-drawer";
 historyPanel.setAttribute("aria-label", "Monitoring");
 chartLeftStack.className = "chart-left-stack";
 chartLeftStack.append(timeframeOverlayRoot, decisionRoot, marketMetricsRoot);
+const chartCardsVisibility = new ChartCardsVisibility({
+  container: chartLeftStack,
+  button: chartCardsButton
+});
 document.querySelector("#app").append(drawerControls, toastRegion, overlayStatusRegion, plansPanel, historyPanel);
 document.querySelector("#app").append(chartLeftStack);
 
@@ -540,6 +555,7 @@ ensureSignedIn({ document, api: authApi })
   });
 window.addEventListener("beforeunload", () => {
   monitoringController.stop();
+  chartCardsVisibility.teardown();
   drawers.teardown();
   supportResistance.teardown();
   marketMetrics.teardown();

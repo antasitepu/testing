@@ -322,6 +322,10 @@ body,
   scrollbar-color: rgb(148 163 184 / 30%) transparent;
 }
 
+.chart-left-stack[hidden] {
+  display: none;
+}
+
 .timeframe-overlays,
 .decision-card,
 .market-metric-card {
