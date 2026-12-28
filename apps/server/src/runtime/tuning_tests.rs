@@ -924,12 +924,36 @@ fn default_runtime_profile_uses_tuned_mean_h4_parameters() {
 
 #[test]
 fn mean_reversion_candidates_include_scalping_risk_variants() {
-    let labels = mean_reversion_candidates()
-        .into_iter()
-        .map(|candidate| candidate.label)
-        .collect::<Vec<_>>();
+    let candidates = mean_reversion_candidates();
+    assert!(candidates.iter().any(|candidate| {
+        candidate.label == "mean-z1.5-adx20-bw0.05-rr0.8-atr0.05"
+            && matches!(
+                &candidate.parameters,
+                PlanParameters::MeanReversion(parameters) if parameters.block_counter_htf
+            )
+    }));
+}
 
-    assert!(labels.contains(&"mean-z1.5-adx20-bw0.05-rr0.8-atr0.05".to_owned()));
+#[test]
+fn high_priority_grid_candidates_enable_counter_htf_filter() {
+    for candidate in rsi_candidates() {
+        let PlanParameters::Rsi(parameters) = candidate.parameters else {
+            unreachable!();
+        };
+        assert!(parameters.block_counter_htf, "{}", candidate.label);
+    }
+    for candidate in mean_reversion_candidates() {
+        let PlanParameters::MeanReversion(parameters) = candidate.parameters else {
+            unreachable!();
+        };
+        assert!(parameters.block_counter_htf, "{}", candidate.label);
+    }
+    for candidate in volatility_squeeze_candidates() {
+        let PlanParameters::VolatilitySqueeze(parameters) = candidate.parameters else {
+            unreachable!();
+        };
+        assert!(parameters.block_counter_htf, "{}", candidate.label);
+    }
 }
 
 fn rsi_parameters_for_timeframe(timeframe: Timeframe) -> RsiPlanParameters {
@@ -1013,6 +1037,24 @@ fn ict_smc_tuning_facts_omit_primitives_unused_by_ict_and_smc_plans() {
     assert!(!has_fact_kind(&facts, FactKind::Ema));
     assert!(!has_fact_kind(&facts, FactKind::Donchian));
     assert!(!has_fact_kind(&facts, FactKind::Bollinger));
+}
+
+#[test]
+fn htf_context_tuning_facts_include_structure_and_ema_for_filtered_plans() {
+    let candles = tuning_candles(260, Timeframe::M15);
+    for plan in [
+        PlanKind::Rsi,
+        PlanKind::Quasimodo,
+        PlanKind::MeanReversion,
+        PlanKind::VolatilitySqueeze,
+    ] {
+        let facts = build_higher_tuning_facts_for_plan(&candles, plan).expect("higher facts");
+        assert!(has_fact_kind(&facts, FactKind::Ema), "{plan:?}");
+        assert!(
+            has_fact_kind(&facts, FactKind::SwingHigh) || has_fact_kind(&facts, FactKind::SwingLow),
+            "{plan:?}"
+        );
+    }
 }
 
 #[test]
@@ -1722,6 +1764,7 @@ fn orb_and_squeeze_candidates_cover_runtime_defaults_and_plan_aliases() {
                         && parameters.keltner_atr_multiplier == Decimal::new(15, 1)
                         && parameters.minimum_squeeze_bars == 6
                         && parameters.target_rr == Decimal::new(2, 0)
+                        && parameters.block_counter_htf
             )
     }));
 }
@@ -3604,8 +3647,61 @@ fn build_higher_tuning_facts_for_plan(
     match plan {
         PlanKind::Ict | PlanKind::Smc => build_ict_smc_higher_tuning_facts(candles),
         PlanKind::TrendBreakout => build_trend_higher_tuning_facts(candles),
-        _ => Ok(Vec::new()),
+        PlanKind::SessionBreakout => Ok(Vec::new()),
+        PlanKind::Rsi
+        | PlanKind::Quasimodo
+        | PlanKind::MeanReversion
+        | PlanKind::VolatilitySqueeze => build_htf_context_tuning_facts(candles),
     }
+}
+
+fn build_htf_context_tuning_facts(
+    candles: &[market_domain::Candle],
+) -> Result<Vec<ConfirmedFact<Value>>, Box<dyn std::error::Error + Send + Sync>> {
+    let mut facts = Vec::new();
+    let timeframe = candles[0].timeframe;
+    let closes: Vec<_> = candles.iter().map(|candle| candle.close).collect();
+    let structure_version = primitive_version(timeframe, "structure", "structure-runtime-v1");
+    let structure = detect_structure(
+        candles,
+        SwingParameters {
+            left_bars: 2,
+            right_bars: 2,
+        },
+        &structure_version.algorithm_version,
+        &structure_version.parameter_version,
+    )?;
+    for swing in &structure.swings {
+        push_fact(
+            &mut facts,
+            swing.id.clone(),
+            swing,
+            FactLifecycle::Confirmed,
+        )?;
+    }
+    for event in &structure.events {
+        push_fact(
+            &mut facts,
+            event.id.clone(),
+            event,
+            FactLifecycle::Confirmed,
+        )?;
+    }
+    let trend_version = primitive_version(timeframe, "trend", "trend-runtime-v1");
+    let ema = calculate_ema(&closes, 50, 5)?;
+    for index in 0..candles.len() {
+        if let (Some(value), Some(slope)) = (ema.values[index], ema.slopes[index]) {
+            push_payload_fact(
+                &mut facts,
+                candles,
+                index,
+                FactKind::Ema,
+                json!({"value": value, "slope": slope}),
+                &trend_version,
+            )?;
+        }
+    }
+    Ok(facts)
 }
 
 fn build_qm_tuning_facts(
@@ -4634,7 +4730,7 @@ fn rsi_candidates() -> Vec<Candidate> {
                 target_rr,
                 max_bars_valid: 10,
                 reversal_confirmation_bars: 2,
-                block_counter_htf: false,
+                block_counter_htf: true,
             }),
         },
     )
@@ -4863,6 +4959,7 @@ fn volatility_squeeze_candidates() -> Vec<Candidate> {
                         stop_buffer_atr: Decimal::new(5, 1),
                         target_rr,
                         max_bars_to_tp1: 20,
+                        block_counter_htf: true,
                     }),
                 });
             }
@@ -4902,7 +4999,7 @@ fn mean_reversion_candidates() -> Vec<Candidate> {
                                 atr_buffer_multiplier,
                                 minimum_rr,
                                 max_bars_valid: 10,
-                                block_counter_htf: false,
+                                block_counter_htf: true,
                             }),
                         });
                     }

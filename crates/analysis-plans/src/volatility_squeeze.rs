@@ -20,8 +20,8 @@ use crate::{
 };
 use analysis_domain::{
     CanonicalMarketSnapshot, Direction, DirectiveKind, ExecutionInstruction, FactId, FactKind,
-    MaterializedProfile, PlanFeedback, PlanKind, ReferenceLevel, SetupState, SignalDefinition,
-    SignalEvent, SignalEventKind, TradeState, VolatilitySqueezeParameters,
+    HtfAlignment, MaterializedProfile, PlanFeedback, PlanKind, ReferenceLevel, SetupState,
+    SignalDefinition, SignalEvent, SignalEventKind, TradeState, VolatilitySqueezeParameters,
 };
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -315,6 +315,14 @@ fn find_setup(
     let Some(direction) = breakout_direction(latest, parameters) else {
         return Ok(None);
     };
+    if parameters.block_counter_htf
+        && matches!(
+            htf_context(snapshot, direction, None).alignment,
+            HtfAlignment::Counter
+        )
+    {
+        return Ok(None);
+    }
     let Some((atr_id, atr)) = latest.atr.clone() else {
         return Ok(None);
     };

@@ -306,6 +306,8 @@ pub struct VolatilitySqueezeParameters {
     pub stop_buffer_atr: Decimal,
     pub target_rr: Decimal,
     pub max_bars_to_tp1: i32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub block_counter_htf: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

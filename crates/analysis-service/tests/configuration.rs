@@ -141,6 +141,7 @@ fn parameters(plan: PlanKind, timeframe: Timeframe) -> PlanParameters {
                 stop_buffer_atr: Decimal::new(5, 1),
                 target_rr: Decimal::TWO,
                 max_bars_to_tp1: 20,
+                block_counter_htf: false,
             })
         }
     }

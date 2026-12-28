@@ -549,6 +549,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 stop_buffer_atr: Decimal::new(5, 1),
                 target_rr: Decimal::new(2, 0),
                 max_bars_to_tp1: 20,
+                block_counter_htf: false,
             })
         }
     }

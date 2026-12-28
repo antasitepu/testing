@@ -38,6 +38,7 @@ fn parameters() -> VolatilitySqueezeParameters {
         stop_buffer_atr: dec(5, 1),
         target_rr: dec(2, 0),
         max_bars_to_tp1: 20,
+        block_counter_htf: false,
     }
 }
 
@@ -236,6 +237,41 @@ fn sell_breakout_mirrors_the_buy() {
     let signal = signal_for(&history(6, &[Kind::BreakDown]), &[]).unwrap();
     assert_eq!(signal.direction, Direction::Sell);
     assert_eq!(signal.stop_loss, dec(MIDDLE + 2, 0));
+}
+
+#[test]
+fn counter_htf_filter_blocks_squeeze_breakout_when_enabled() {
+    let kinds = history(6, &[Kind::BreakUp]);
+    let bars = sequence(&kinds, &[]);
+    let mut snapshot = snapshot(&bars);
+    let evaluated = snapshot.evaluated_closed_candle_time;
+    snapshot.higher_timeframes.push(TimeframeFacts {
+        timeframe: Timeframe::M15,
+        evaluated_closed_candle_time: evaluated,
+        facts: vec![ConfirmedFact {
+            id: FactId {
+                symbol: symbol(),
+                timeframe: Timeframe::M15,
+                kind: FactKind::Ema,
+                confirmed_at: evaluated,
+                ordinal: 0,
+                algorithm_version: "fixture-v1".to_owned(),
+                parameter_version: "fixture-v1".to_owned(),
+            },
+            value: json!({"value": "4100", "slope": "-1"}),
+            lifecycle: FactLifecycle::Confirmed,
+        }],
+    });
+    let mut profile = profile();
+    let PlanParameters::VolatilitySqueeze(parameters) = &mut profile.parameters else {
+        unreachable!();
+    };
+    parameters.block_counter_htf = true;
+
+    let evaluation = VolatilitySqueezeEvaluator
+        .evaluate(&profile, &snapshot, &neutral(), &[])
+        .unwrap();
+    assert!(evaluation.signal.is_none());
 }
 
 #[test]
