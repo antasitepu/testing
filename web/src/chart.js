@@ -104,10 +104,17 @@ export function createCandleChart(container) {
       refreshPriceZones();
     },
     update(candle) {
+      const previousLatest = candles.lastTime();
       candles.upsert(candle);
       updateDiagnostics(container, candles);
-      series.update(candle);
-      updateBollingerData();
+      if (previousLatest !== null && candle.time < previousLatest) {
+        const history = candles.values();
+        series.setData(history);
+        setBollingerData(history);
+      } else {
+        series.update(candle);
+        updateBollingerData();
+      }
       refreshPriceZones();
     },
     setBollingerVisible(visible) {

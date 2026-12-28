@@ -264,6 +264,7 @@ async fn repairs_regular_gap_ignores_market_close_and_is_idempotent() {
     });
     let hub = Arc::new(MarketHub::new(16));
     hub.set_status(&symbol(), LiveStatus::Ready).await;
+    let mut events = hub.subscribe();
     let reconciler = GapReconciler::new(
         source.clone(),
         candles.clone(),
@@ -283,6 +284,16 @@ async fn repairs_regular_gap_ignores_market_close_and_is_idempotent() {
         candles.operational_sources.lock().unwrap().as_slice(),
         [ClosedCandleSource::DowntimeReconciled]
     );
+    let mut republished = false;
+    while let Ok(event) = events.try_recv() {
+        if matches!(
+            event,
+            market_domain::MarketEvent::ClosedCandle(candle) if candle.open_time == 60_000
+        ) {
+            republished = true;
+        }
+    }
+    assert!(republished);
     assert_eq!(
         hub.snapshot(&symbol(), Timeframe::M1).await.status,
         LiveStatus::Ready

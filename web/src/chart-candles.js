@@ -31,7 +31,7 @@ export function createChartCandles() {
       }
     },
     upsert,
-    values: () => [...candles.values()],
+    values: () => [...candles.values()].sort((left, right) => left.time - right.time),
     firstTime: () => firstTime,
     lastTime: () => lastTime,
     latest: () => (lastInsertedTime === null ? undefined : candles.get(lastInsertedTime))

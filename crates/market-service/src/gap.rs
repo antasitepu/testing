@@ -167,10 +167,11 @@ impl GapReconciler {
             for candle in native {
                 self.candles
                     .persist_closed_operational(&ClosedCandleWrite {
-                        candle,
+                        candle: candle.clone(),
                         source: ClosedCandleSource::DowntimeReconciled,
                     })
                     .await?;
+                self.hub.apply_closed(candle).await;
             }
         }
 
