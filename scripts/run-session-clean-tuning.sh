@@ -1,29 +1,45 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$repo_root"
+setup_environment() {
+    local repo_root
+    repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    cd "$repo_root"
 
-if [[ -f .env ]]; then
-    set -a
-    source .env
-    set +a
-fi
+    if [[ -f .env ]]; then
+        set -a
+        source .env
+        set +a
+    fi
 
-: "${DATABASE_URL:?DATABASE_URL is required}"
+    : "${DATABASE_URL:?DATABASE_URL is required}"
 
-export GOLD_TUNING_SYMBOL="${GOLD_TUNING_SYMBOL:-XAUUSD}"
-export GOLD_TUNING_SPREAD_PRICE="${GOLD_TUNING_SPREAD_PRICE:-0.20}"
-export GOLD_TUNING_CANDLE_REFERENCE="${GOLD_TUNING_CANDLE_REFERENCE:-BID}"
+    export GOLD_TUNING_SYMBOL="${GOLD_TUNING_SYMBOL:-XAUUSD}"
+    export GOLD_TUNING_SPREAD_PRICE="${GOLD_TUNING_SPREAD_PRICE:-0.20}"
+    export GOLD_TUNING_CANDLE_REFERENCE="${GOLD_TUNING_CANDLE_REFERENCE:-BID}"
 
-output_dir="${GOLD_TUNING_OUTPUT_DIR:-test-results/session-clean-tuning}"
-max_bars="${GOLD_TUNING_MAX_BARS:-50000}"
-mkdir -p "$output_dir"
+    output_dir="${GOLD_TUNING_OUTPUT_DIR:-test-results/session-clean-tuning}"
+    max_bars="${GOLD_TUNING_MAX_BARS:-50000}"
+    mkdir -p "$output_dir"
 
-if lsof -nP -iTCP:3000 -sTCP:LISTEN >/dev/null 2>&1; then
-    echo "refusing to tune while the app is listening on port 3000" >&2
-    exit 1
-fi
+    if lsof -nP -iTCP:3000 -sTCP:LISTEN >/dev/null 2>&1; then
+        echo "refusing to tune while the app is listening on port 3000" >&2
+        exit 1
+    fi
+}
+
+mean_worker_count() {
+    local workers="${GOLD_TUNING_MEAN_WORKERS:-4}"
+    if [[ ! "$workers" =~ ^[0-9]+$ ]] || (( workers < 1 )); then
+        workers=4
+    fi
+    local cpus
+    cpus="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+    if [[ "$cpus" =~ ^[0-9]+$ ]] && (( workers > cpus )); then
+        workers="$cpus"
+    fi
+    printf '%s\n' "$workers"
+}
 
 test_name_for_plan() {
     case "$1" in
@@ -50,6 +66,33 @@ mean_candidate_labels() {
     done
 }
 
+run_mean_candidate() {
+    local timeframe="$1"
+    local candidate="$2"
+    local candidate_dir="$3"
+    local candidate_log="$candidate_dir/${candidate}.log"
+    local candidate_done="$candidate_dir/${candidate}.done"
+    local candidate_tmp="$candidate_log.tmp"
+    local candidate_exit="$candidate_dir/${candidate}.exit"
+    local code=0
+
+    rm -f "$candidate_exit"
+    if GOLD_TUNING_PLAN=mean \
+        GOLD_TUNING_TIMEFRAME="$timeframe" \
+        GOLD_TUNING_CANDIDATE="$candidate" \
+        GOLD_TUNING_MAX_BARS="$max_bars" \
+        nice -n 10 cargo test --release --lib -p gold-monitoring-server \
+            print_trend_mean_grid_from_database \
+            -- --ignored --nocapture > "$candidate_tmp" 2>&1; then
+        mv "$candidate_tmp" "$candidate_log"
+        touch "$candidate_done"
+    else
+        code=$?
+        mv "$candidate_tmp" "$candidate_log"
+    fi
+    printf '%s\n' "$code" > "$candidate_exit"
+}
+
 run_mean_profile() {
     local timeframe="$1"
     local profile="mean-${timeframe}"
@@ -59,42 +102,60 @@ run_mean_profile() {
     local candidate_dir="$output_dir/.candidates/$profile"
     local candidate_count=72
     local candidate_index=0
-    local candidate
+    local candidate workers running
+    local failed=0 failed_code=0 failed_index=0 failed_candidate=""
 
     [[ -f "$done_file" ]] && return 0
     mkdir -p "$candidate_dir"
     : > "$temporary_log"
+    workers="$(mean_worker_count)"
 
+    while IFS= read -r candidate; do
+        candidate_index=$((candidate_index + 1))
+        local candidate_done="$candidate_dir/${candidate}.done"
+        if [[ -f "$candidate_done" ]]; then
+            continue
+        fi
+        printf 'RUNNING,mean,%s,%s,candidate=%s/%s,%s\n' \
+            "$timeframe" "$(date -u +%FT%TZ)" "$candidate_index" \
+            "$candidate_count" "$candidate" > "$output_dir/${profile}.status"
+        while true; do
+            running="$(jobs -rp | wc -l | tr -d '[:space:]')"
+            (( running < workers )) && break
+            sleep 1
+        done
+        run_mean_candidate "$timeframe" "$candidate" "$candidate_dir" &
+    done < <(mean_candidate_labels)
+    wait
+
+    candidate_index=0
     while IFS= read -r candidate; do
         candidate_index=$((candidate_index + 1))
         local candidate_log="$candidate_dir/${candidate}.log"
         local candidate_done="$candidate_dir/${candidate}.done"
-        if [[ ! -f "$candidate_done" ]]; then
-            printf 'RUNNING,mean,%s,%s,candidate=%s/%s,%s\n' \
-                "$timeframe" "$(date -u +%FT%TZ)" "$candidate_index" \
-                "$candidate_count" "$candidate" > "$output_dir/${profile}.status"
-            local candidate_tmp="$candidate_log.tmp"
-            if GOLD_TUNING_PLAN=mean \
-                GOLD_TUNING_TIMEFRAME="$timeframe" \
-                GOLD_TUNING_CANDIDATE="$candidate" \
-                GOLD_TUNING_MAX_BARS="$max_bars" \
-                nice -n 10 cargo test --release --lib -p gold-monitoring-server \
-                    print_trend_mean_grid_from_database \
-                    -- --ignored --nocapture > "$candidate_tmp" 2>&1; then
-                mv "$candidate_tmp" "$candidate_log"
-                touch "$candidate_done"
-            else
-                local code=$?
-                mv "$candidate_tmp" "$candidate_log"
-                printf 'FAILED,mean,%s,%s,%s,candidate=%s/%s,%s\n' \
-                    "$timeframe" "$code" "$(date -u +%FT%TZ)" \
-                    "$candidate_index" "$candidate_count" "$candidate" \
-                    > "$output_dir/${profile}.status"
-                return "$code"
-            fi
+        local candidate_exit="$candidate_dir/${candidate}.exit"
+        local code=0
+        [[ -f "$candidate_log" ]] && cat "$candidate_log" >> "$temporary_log"
+        if [[ -f "$candidate_exit" ]]; then
+            IFS= read -r code < "$candidate_exit" || code=1
+        elif [[ ! -f "$candidate_done" ]]; then
+            code=1
         fi
-        cat "$candidate_log" >> "$temporary_log"
+        if [[ "$code" != "0" && "$failed" -eq 0 ]]; then
+            failed=1
+            failed_code="$code"
+            failed_index="$candidate_index"
+            failed_candidate="$candidate"
+        fi
     done < <(mean_candidate_labels)
+
+    if (( failed )); then
+        printf 'FAILED,mean,%s,%s,%s,candidate=%s/%s,%s\n' \
+            "$timeframe" "$failed_code" "$(date -u +%FT%TZ)" \
+            "$failed_index" "$candidate_count" "$failed_candidate" \
+            > "$output_dir/${profile}.status"
+        return "$failed_code"
+    fi
 
     mv "$temporary_log" "$log_file"
     touch "$done_file"
@@ -150,8 +211,16 @@ run_plan() {
     done
 }
 
-while IFS= read -r plan; do
-    if ! run_plan "$plan"; then
-        exit 1
-    fi
-done < <(tuning_plans)
+main() {
+    setup_environment
+    local plan
+    while IFS= read -r plan; do
+        if ! run_plan "$plan"; then
+            exit 1
+        fi
+    done < <(tuning_plans)
+}
+
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
+fi
