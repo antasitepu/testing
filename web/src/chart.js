@@ -2,8 +2,14 @@ import {
   CandlestickSeries,
   ColorType,
   CrosshairMode,
+  LineSeries,
   createChart
 } from "lightweight-charts";
+import {
+  DEFAULT_BOLLINGER_DEVIATION_MULTIPLIER,
+  DEFAULT_BOLLINGER_PERIOD,
+  calculateBollingerBands
+} from "./bollinger-bands.js";
 import { createChartCandles } from "./chart-candles.js";
 import { formatWibCrosshairTime, formatWibTick } from "./chart-time.js";
 import { visibleZoneGeometry } from "./chart-zone-geometry.js";
@@ -56,6 +62,33 @@ export function createCandleChart(container) {
     wickDownColor: "#ef5350",
     priceLineColor: "#8b949e"
   });
+  const bollingerOptions = Object.freeze({
+    period: DEFAULT_BOLLINGER_PERIOD,
+    deviationMultiplier: DEFAULT_BOLLINGER_DEVIATION_MULTIPLIER
+  });
+  const bollinger = {
+    upper: chart.addSeries(LineSeries, {
+      color: "#38bdf8",
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false
+    }),
+    middle: chart.addSeries(LineSeries, {
+      color: "#f59e0b",
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false
+    }),
+    lower: chart.addSeries(LineSeries, {
+      color: "#38bdf8",
+      lineWidth: 1,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false
+    })
+  };
   const resizeObserver =
     typeof ResizeObserver === "function"
       ? new ResizeObserver(() => refreshPriceZones())
@@ -67,13 +100,21 @@ export function createCandleChart(container) {
       candles.replace(history);
       updateDiagnostics(container, candles);
       series.setData(history);
+      setBollingerData(history);
       refreshPriceZones();
     },
     update(candle) {
       candles.upsert(candle);
       updateDiagnostics(container, candles);
       series.update(candle);
+      updateBollingerData();
       refreshPriceZones();
+    },
+    setBollingerVisible(visible) {
+      const next = Boolean(visible);
+      for (const line of Object.values(bollinger)) {
+        line.applyOptions({ visible: next });
+      }
     },
     visibleRange() {
       return chart.timeScale().getVisibleLogicalRange();
@@ -167,6 +208,24 @@ export function createCandleChart(container) {
       chart.remove();
     }
   };
+
+  function setBollingerData(history) {
+    const points = calculateBollingerBands(history, bollingerOptions);
+    bollinger.upper.setData(points.map((point) => ({ time: point.time, value: point.upper })));
+    bollinger.middle.setData(points.map((point) => ({ time: point.time, value: point.middle })));
+    bollinger.lower.setData(points.map((point) => ({ time: point.time, value: point.lower })));
+  }
+
+  function updateBollingerData() {
+    const recent = candles.values().slice(-bollingerOptions.period);
+    const point = calculateBollingerBands(recent, bollingerOptions).at(-1);
+    if (!point) {
+      return;
+    }
+    bollinger.upper.update({ time: point.time, value: point.upper });
+    bollinger.middle.update({ time: point.time, value: point.middle });
+    bollinger.lower.update({ time: point.time, value: point.lower });
+  }
 
   function refreshPriceZones() {
     for (const handle of priceZones) {

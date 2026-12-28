@@ -16,6 +16,10 @@ test("chart candles track first, last, and latest like the previous Map scan", (
   assert.equal(candles.firstTime(), Math.min(...previous.keys()));
   assert.equal(candles.lastTime(), Math.max(...previous.keys()));
   assert.equal(candles.latest(), [...previous.values()].at(-1));
+  assert.deepEqual(
+    candles.values().map((candle) => candle.time),
+    [120, 60, 180]
+  );
 
   candles.upsert({ time: 180, close: 4 });
   assert.equal(candles.latest().close, 4);

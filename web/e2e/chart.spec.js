@@ -89,6 +89,13 @@ test("desktop chart supports live update, timeframe switch, and paging", async (
   const status = page.locator("#live-status");
   await expect(timeframe.locator("option")).toHaveCount(7);
   await expect(page.locator('.timeframe-overlays__row[data-timeframe="1m"]')).toBeVisible();
+  const bollingerButton = page.getByRole("button", { name: "BB" });
+  await expect(bollingerButton).toHaveText("BB");
+  await expect(bollingerButton).toHaveAttribute("aria-pressed", "true");
+  await bollingerButton.click();
+  await expect(bollingerButton).toHaveAttribute("aria-pressed", "false");
+  await bollingerButton.click();
+  await expect(bollingerButton).toHaveAttribute("aria-pressed", "true");
   expect(await coloredCanvasPixels(page)).toBeGreaterThan(50);
 
   await expect
