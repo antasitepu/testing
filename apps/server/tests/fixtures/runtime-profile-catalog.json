@@ -1357,9 +1357,9 @@
   {
     "plan": "TREND_BREAKOUT",
     "timeframe": "1h",
-    "enabled": true,
+    "enabled": false,
     "algorithmVersion": "TREND_BREAKOUT-runtime-v5",
-    "parameterVersion": "TREND_BREAKOUT-1h-runtime-v3-pp1-pc1",
+    "parameterVersion": "TREND_BREAKOUT-1h-runtime-v2-pp1-pc1",
     "parameters": {
       "kind": "TREND_BREAKOUT",
       "parameters": {
@@ -1369,10 +1369,10 @@
         "chandelierPeriod": 22,
         "donchianPeriod": 20,
         "emaPeriod": 50,
-        "higherTimeframe": "4h",
+        "higherTimeframe": null,
         "initialStopAtrMultiplier": "2",
-        "minimumAdx": "20",
-        "targetRr": "2",
+        "minimumAdx": "25",
+        "targetRr": "1.5",
         "trailingActivationR": "0.75"
       }
     },

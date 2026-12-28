@@ -1,8 +1,10 @@
 //! Read-only historical baseline, separate from parameter tuning and promotion.
-use super::*;
-use analysis_domain::{
-    CanonicalMarketSnapshot, Direction, MaterializedProfile, ReadinessReason, TimeframeFacts,
+use super::replay_support::{
+    History, RUNTIME_RAW_WINDOW, common_closed_candle_cutoff, fact_window, facts_for_window,
+    frame_readiness, has_recent_gap, load_history, research_readiness,
 };
+use super::*;
+use analysis_domain::{CanonicalMarketSnapshot, Direction, MaterializedProfile, TimeframeFacts};
 use analysis_plans::{PlanError, PlanEvaluation, PlanEvaluator, PlanRuntimeState};
 use backtest_engine::edge::{
     EDGE_V1, RealEntry, ResearchWindow, ResearchWindowDates, ResearchWindows, eligible_bars,
@@ -50,54 +52,6 @@ impl PlanEvaluator for RuntimeEntryPolicy {
         }
         self.evaluator.evaluate(profile, snapshot, state, feedback)
     }
-}
-
-struct History {
-    candles: Vec<Candle>,
-    raw_opens: Vec<i64>,
-    missing_opens: Vec<i64>,
-}
-
-fn has_recent_gap(history: &History, timeframe: Timeframe, close: i64) -> bool {
-    let end = close + 1;
-    let start = history.raw_opens[0].max(end - timeframe.duration_ms() * 200);
-    let first = history.missing_opens.partition_point(|open| *open < start);
-    history
-        .missing_opens
-        .get(first)
-        .is_some_and(|open| *open + timeframe.duration_ms() <= end)
-}
-
-/// The runtime reads the latest 1000 raw candles before session filtering.
-const RUNTIME_RAW_WINDOW: usize = 1000;
-
-fn fact_window(history: &History, end: usize, raw_window: usize) -> &[Candle] {
-    let close = history.candles[end].close_time;
-    let raw_end = history.raw_opens.partition_point(|open| *open <= close);
-    let first_open = history.raw_opens[raw_end.saturating_sub(raw_window)];
-    let start = history.candles[..=end].partition_point(|candle| candle.open_time < first_open);
-    &history.candles[start..=end]
-}
-
-fn facts_for_window(window: &[Candle]) -> Vec<ConfirmedFact<Value>> {
-    if window.len() < 50 {
-        Vec::new()
-    } else {
-        build_facts(window).expect("runtime fact construction")
-    }
-}
-
-/// The plans' gap rule plus 200 bars of history; bars before the evaluated range
-/// (`start`) are never ready.
-fn research_readiness(history: &History, timeframe: Timeframe, start: usize) -> Vec<bool> {
-    history
-        .candles
-        .iter()
-        .enumerate()
-        .map(|(index, candle)| {
-            index >= start.max(200) && !has_recent_gap(history, timeframe, candle.close_time)
-        })
-        .collect()
 }
 
 /// Scores the range forecast benchmark (`vol-v1`) on one timeframe.
@@ -322,17 +276,7 @@ async fn print_runtime_baseline_from_database() {
         .connect(&database_url)
         .await
         .expect("connect read-only baseline database");
-    let cutoff: i64 = sqlx::query_scalar(
-        "SELECT MIN(latest_close) FROM (SELECT MAX(close_time) AS latest_close \
-         FROM candles WHERE symbol = $1 AND interval = ANY($2) \
-         AND close_time <= (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::BIGINT \
-         GROUP BY interval) closed_history",
-    )
-    .bind(symbol.as_str())
-    .bind(Timeframe::ALL.map(|timeframe| timeframe.as_str()).to_vec())
-    .fetch_one(&pool)
-    .await
-    .expect("common closed-candle cutoff");
+    let cutoff = common_closed_candle_cutoff(&pool, &symbol).await;
     let cutoff = std::env::var("GOLD_BASELINE_CUTOFF")
         .map(|value| {
             let pinned = value.parse::<i64>().expect("integer cutoff");
@@ -354,62 +298,22 @@ async fn print_runtime_baseline_from_database() {
         overrides.version,
     );
     let mut histories = BTreeMap::new();
-    let session_market: String =
-        sqlx::query_scalar("SELECT session_market FROM markets WHERE symbol = $1")
-            .bind(symbol.as_str())
-            .fetch_one(&pool)
-            .await
-            .unwrap();
     for timeframe in Timeframe::ALL {
-        // Candle close = open + duration - 1; the loader's bound is exclusive.
-        let before = cutoff - timeframe.duration_ms() + 2;
-        let dataset = loader
-            .load(&symbol, timeframe, Some(before), max_bars + 1000)
-            .await
-            .expect("load session-clean baseline history");
+        let (history, audit) =
+            load_history(&pool, &loader, &symbol, timeframe, cutoff, max_bars + 1000).await;
         assert!(
-            dataset.candles.len() >= 5,
+            history.candles.len() >= 5,
             "insufficient history for {}",
             timeframe.as_str()
         );
         assert!(
-            dataset
+            history
                 .candles
                 .iter()
                 .all(|candle| candle.close_time <= cutoff)
         );
-        println!(
-            "{}",
-            crate::tuning_dataset::dataset_audit_line(&dataset.audit)
-        );
-        let raw_opens: Vec<i64> = sqlx::query_scalar(
-            "SELECT open_time FROM candles WHERE symbol = $1 AND interval = $2 \
-             AND open_time < $3 ORDER BY open_time",
-        )
-        .bind(symbol.as_str())
-        .bind(timeframe.as_str())
-        .bind(before)
-        .fetch_all(&pool)
-        .await
-        .expect("raw history window timestamps");
-        let sessions = SessionRepository::new(pool.clone())
-            .between(&session_market, raw_opens[0], cutoff + 1)
-            .await
-            .unwrap();
-        let present: HashSet<_> = raw_opens.iter().copied().collect();
-        let missing_opens =
-            market_service::expected_open_times(timeframe, raw_opens[0], cutoff + 1, &sessions)
-                .into_iter()
-                .filter(|open| !present.contains(open))
-                .collect();
-        histories.insert(
-            timeframe,
-            History {
-                candles: dataset.candles,
-                raw_opens,
-                missing_opens,
-            },
-        );
+        println!("{}", crate::tuning_dataset::dataset_audit_line(&audit));
+        histories.insert(timeframe, history);
     }
     println!(
         "BASELINE_PROTOCOL,{}",
@@ -577,25 +481,12 @@ async fn print_runtime_baseline_from_database() {
             for (case_index, (session, (profile, _, _))) in
                 sessions.iter_mut().zip(&cases).enumerate()
             {
-                frame.snapshot.readiness = if unresolved_gap {
-                    Readiness::NotReady {
-                        reason: ReadinessReason::UnresolvedGap,
-                    }
-                } else if target_count < profile.minimum_history_bars {
-                    Readiness::NotReady {
-                        reason: ReadinessReason::InsufficientHistory,
-                    }
-                } else if !profile.required_timeframes.is_empty()
-                    && higher
-                        .as_ref()
-                        .is_none_or(|(_, count)| *count < profile.minimum_history_bars)
-                {
-                    Readiness::NotReady {
-                        reason: ReadinessReason::MissingHigherTimeframe,
-                    }
-                } else {
-                    Readiness::Ready
-                };
+                frame.snapshot.readiness = frame_readiness(
+                    profile,
+                    unresolved_gap,
+                    target_count,
+                    higher.as_ref().map(|(_, count)| *count),
+                );
                 ready_at_close[case_index].push(frame.snapshot.readiness == Readiness::Ready);
                 session.process_frame(&frame).unwrap();
             }

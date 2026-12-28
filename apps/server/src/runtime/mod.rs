@@ -818,6 +818,8 @@ pub(crate) static TEST_DB_LOCK: std::sync::OnceLock<Arc<tokio::sync::Mutex<()>>>
 
 #[cfg(test)]
 mod profile_contract_tests;
+#[cfg(test)]
+mod replay_support;
 
 #[cfg(test)]
 mod runtime_health_query_tests {

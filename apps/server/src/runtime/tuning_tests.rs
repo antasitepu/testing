@@ -1,3 +1,7 @@
+use super::replay_support::{
+    History, RUNTIME_RAW_WINDOW, common_closed_candle_cutoff, fact_window, frame_readiness,
+    has_recent_gap, load_history as load_replay_history,
+};
 use super::*;
 use crate::tuning_protocol::{
     ChronologicalBoundaries, LOW_TIMEFRAMES, ProfileEvidence, StageMetrics, TuningStage,
@@ -8,8 +12,9 @@ use analysis_core::{
     LiquiditySweep, StructureEvent,
 };
 use analysis_domain::{
-    CanonicalMarketSnapshot, Direction, QuasimodoParameters, ReadinessReason, RsiPlanParameters,
-    SessionBreakoutParameters, TimeframeFacts, VersionIdentity, VolatilitySqueezeParameters,
+    CanonicalMarketSnapshot, Direction, MaterializedProfile, QuasimodoParameters, ReadinessReason,
+    RsiPlanParameters, SessionBreakoutParameters, TimeframeFacts, VersionIdentity,
+    VolatilitySqueezeParameters,
 };
 use analysis_plans::{
     IctEvaluator, MeanReversionEvaluator, PlanEvaluator, QuasimodoEvaluator, RsiEvaluator,
@@ -326,14 +331,14 @@ async fn print_scalping_runtime_replay_from_database() {
     }
     let mut candles_by_timeframe = std::collections::BTreeMap::new();
     for timeframe in load_timeframes {
-        let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
+        let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
         println!(
             "REPLAY_LOAD,{},{},candles={}",
             symbol.as_str(),
             timeframe.as_str(),
-            candles.len()
+            history.evaluation_candles().len()
         );
-        candles_by_timeframe.insert(timeframe, candles);
+        candles_by_timeframe.insert(timeframe, history);
     }
 
     println!(
@@ -343,9 +348,10 @@ async fn print_scalping_runtime_replay_from_database() {
         if !filter.includes_timeframe(timeframe) {
             continue;
         }
-        let Some(candles) = candles_by_timeframe.get(&timeframe) else {
+        let Some(history) = candles_by_timeframe.get(&timeframe) else {
             continue;
         };
+        let candles = history.evaluation_candles();
         for plan in PlanKind::ALL {
             if !filter.includes_plan(plan) {
                 continue;
@@ -374,14 +380,19 @@ async fn print_scalping_runtime_replay_from_database() {
                 .required_timeframes
                 .first()
                 .and_then(|timeframe| candles_by_timeframe.get(timeframe));
-            let frames =
-                build_replay_frames_with_higher_for_plan(candles, higher, warmup_bars, plan);
+            let frames: Vec<_> = replay_frames_for_history(
+                history,
+                higher.map(|higher| &higher.history),
+                &profile,
+                plan,
+            )
+            .collect();
             let input = backtest_engine::BacktestRunInput {
                 symbol: symbol.clone(),
                 plan,
                 target_timeframe: timeframe,
-                start_time: frames.first().unwrap().candle.open_time,
-                end_time: frames.last().unwrap().candle.open_time,
+                start_time: candles.first().unwrap().open_time,
+                end_time: candles.last().unwrap().close_time,
                 release_id,
                 algorithm_version: profile.versions.algorithm_version.clone(),
                 parameter_version: profile.versions.parameter_version.clone(),
@@ -767,11 +778,11 @@ fn default_runtime_profile_uses_long_run_viable_trend_parameters() {
         ),
         (
             Timeframe::H1,
-            "TREND_BREAKOUT-1h-runtime-v3-pp1-pc1",
-            Some(Timeframe::H4),
-            Decimal::new(20, 0),
+            "TREND_BREAKOUT-1h-runtime-v2-pp1-pc1",
+            None,
+            Decimal::new(25, 0),
             Decimal::new(2, 0),
-            Decimal::new(2, 0),
+            Decimal::new(15, 1),
             Decimal::new(75, 2),
         ),
         (
@@ -1172,20 +1183,155 @@ fn rsi_v4_v5_result_lines_include_split_scope_and_core_metrics() {
     }
 }
 
+fn tuning_history(
+    candles: Vec<Candle>,
+    raw_opens: Vec<i64>,
+    missing_opens: Vec<i64>,
+) -> TuningHistory {
+    TuningHistory {
+        history: History {
+            candles,
+            raw_opens,
+            missing_opens,
+        },
+        evaluation_start: 0,
+    }
+}
+
+fn history_without_gaps(candles: Vec<Candle>) -> TuningHistory {
+    let raw_opens = candles.iter().map(|candle| candle.open_time).collect();
+    tuning_history(candles, raw_opens, Vec::new())
+}
+
 #[test]
-fn rsi_comparison_ready_replay_frames_include_rsi_facts() {
-    let candles = tuning_candles(205, Timeframe::M5);
-    let frames = rsi_comparison_replay_frames(&candles, 200).collect::<Vec<_>>();
-    let ready_frames = frames
-        .iter()
-        .filter(|frame| !frame.warmup)
+fn tuning_replay_frames_match_runtime_readiness_and_higher_timeframe_rules() {
+    let symbol = tuning_symbol();
+    let target_candles = tuning_candles(800, Timeframe::M5);
+    let higher_candles = tuning_candles(800, Timeframe::M15);
+    let target = history_without_gaps(target_candles.clone());
+    let higher = history_without_gaps(higher_candles);
+    let profile = default_runtime_profile(
+        uuid::Uuid::now_v7(),
+        symbol.clone(),
+        PlanKind::Rsi,
+        Timeframe::M5,
+    )
+    .expect("rsi profile");
+    let frames = replay_frames_for_history(&target, Some(&higher.history), &profile, PlanKind::Rsi)
         .collect::<Vec<_>>();
 
-    assert!(!ready_frames.is_empty());
-    assert!(ready_frames.iter().all(|frame| {
-        matches!(frame.snapshot.readiness, Readiness::Ready)
-            && has_fact_kind(&frame.snapshot.target.facts, FactKind::Rsi)
-    }));
+    assert_eq!(frames.len(), 800);
+    assert_eq!(
+        frames[0].snapshot.readiness,
+        Readiness::NotReady {
+            reason: ReadinessReason::InsufficientHistory,
+        }
+    );
+    assert_eq!(
+        frames[250].snapshot.readiness,
+        Readiness::NotReady {
+            reason: ReadinessReason::MissingHigherTimeframe,
+        }
+    );
+    assert_eq!(frames[749].snapshot.readiness, Readiness::Ready);
+    assert!(has_fact_kind(
+        &frames[749].snapshot.target.facts,
+        FactKind::Rsi
+    ));
+    assert_eq!(
+        frames[749].snapshot.higher_timeframes.len(),
+        1,
+        "ready frames keep required higher timeframe facts"
+    );
+    assert!(frames.iter().all(|frame| !frame.warmup));
+
+    let without_higher =
+        replay_frames_for_history(&target, None, &profile, PlanKind::Rsi).collect::<Vec<_>>();
+    assert_eq!(
+        without_higher[300].snapshot.readiness,
+        Readiness::NotReady {
+            reason: ReadinessReason::MissingHigherTimeframe,
+        }
+    );
+
+    let gapped = tuning_history(
+        target_candles.clone(),
+        target_candles
+            .iter()
+            .map(|candle| candle.open_time)
+            .collect(),
+        vec![500 * Timeframe::M5.duration_ms()],
+    );
+    let gap_frames =
+        replay_frames_for_history(&gapped, Some(&higher.history), &profile, PlanKind::Rsi)
+            .collect::<Vec<_>>();
+    assert_eq!(
+        gap_frames[500].snapshot.readiness,
+        Readiness::NotReady {
+            reason: ReadinessReason::UnresolvedGap,
+        }
+    );
+    assert_eq!(
+        gap_frames[699].snapshot.readiness,
+        Readiness::NotReady {
+            reason: ReadinessReason::UnresolvedGap,
+        }
+    );
+    assert_eq!(gap_frames[700].snapshot.readiness, Readiness::Ready);
+    assert_eq!(gap_frames[749].snapshot.readiness, Readiness::Ready);
+}
+
+#[test]
+fn tuning_replay_uses_the_runtime_raw_window_before_session_filtering() {
+    let raw_opens: Vec<_> = (0..1500_i64).map(|index| index * 60_000).collect();
+    let symbol = tuning_symbol();
+    let candles: Vec<_> = raw_opens
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| *index % 3 == 0)
+        .map(|(_, open)| {
+            Candle::new(
+                symbol.clone(),
+                Timeframe::M1,
+                *open,
+                *open + Timeframe::M1.duration_ms() - 1,
+                Decimal::ONE,
+                Decimal::ONE,
+                Decimal::ONE,
+                Decimal::ONE,
+            )
+            .expect("candle")
+        })
+        .collect();
+    let history = tuning_history(candles, raw_opens, Vec::new());
+    let profile = default_runtime_profile(
+        uuid::Uuid::now_v7(),
+        symbol,
+        PlanKind::SessionBreakout,
+        Timeframe::M1,
+    )
+    .expect("session breakout profile");
+    let frames = replay_frames_for_history(&history, None, &profile, PlanKind::SessionBreakout)
+        .collect::<Vec<_>>();
+    let last = frames.last().expect("last frame");
+    let window = fact_window(
+        &history.history,
+        history.history.candles.len() - 1,
+        RUNTIME_RAW_WINDOW,
+    );
+
+    assert_eq!(window.len(), 334);
+    assert_eq!(last.snapshot.readiness, Readiness::Ready);
+    assert_eq!(
+        last.snapshot.target.facts.len(),
+        build_facts(window).expect("runtime facts").len()
+    );
+    assert!(
+        last.snapshot.target.facts.len()
+            < build_facts(&history.history.candles)
+                .expect("full facts")
+                .len()
+    );
 }
 
 #[test]
@@ -1581,7 +1727,7 @@ fn orb_and_squeeze_candidates_cover_runtime_defaults_and_plan_aliases() {
 }
 
 #[test]
-fn trend_mean_tuning_loads_higher_timeframe_only_when_trend_is_in_scope() {
+fn trend_mean_tuning_loads_higher_timeframe_for_required_profiles() {
     let trend = tuning_filter_from_values(Some("trend"), Some("1m"), None);
     assert_eq!(
         trend_mean_tuning_load_timeframes(&trend),
@@ -1591,6 +1737,12 @@ fn trend_mean_tuning_loads_higher_timeframe_only_when_trend_is_in_scope() {
     let mean = tuning_filter_from_values(Some("mean"), Some("1m"), None);
     assert_eq!(
         trend_mean_tuning_load_timeframes(&mean),
+        std::collections::BTreeSet::from([Timeframe::M1, Timeframe::M5])
+    );
+
+    let session = tuning_filter_from_values(Some("orb"), Some("1m"), None);
+    assert_eq!(
+        trend_mean_tuning_load_timeframes(&session),
         std::collections::BTreeSet::from([Timeframe::M1])
     );
 }
@@ -1669,7 +1821,8 @@ async fn print_ict_smc_grid_from_database() {
         if !load_timeframes.contains(&timeframe) {
             continue;
         }
-        let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
+        let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
+        let candles = history.evaluation_candles();
         if candles.len() < tuning_warmup_bars(PlanKind::Ict, timeframe) {
             println!(
                 "{},{},SKIP,candles={}",
@@ -1685,7 +1838,7 @@ async fn print_ict_smc_grid_from_database() {
             timeframe.as_str(),
             candles.len()
         );
-        candles_by_timeframe.insert(timeframe, candles);
+        candles_by_timeframe.insert(timeframe, history);
     }
 
     for plan in [PlanKind::Ict, PlanKind::Smc] {
@@ -1704,9 +1857,10 @@ async fn print_ict_smc_grid_from_database() {
             if !filter.includes_timeframe(timeframe) {
                 continue;
             }
-            let Some(candles) = candles_by_timeframe.get(&timeframe) else {
+            let Some(history) = candles_by_timeframe.get(&timeframe) else {
                 continue;
             };
+            let candles = history.evaluation_candles();
             let higher_timeframe = next_higher_timeframe(timeframe);
             let higher =
                 higher_timeframe.and_then(|timeframe| candles_by_timeframe.get(&timeframe));
@@ -1735,7 +1889,7 @@ async fn print_ict_smc_grid_from_database() {
                     plan,
                     target_timeframe: timeframe,
                     start_time: candles.first().unwrap().open_time,
-                    end_time: candles.last().unwrap().open_time,
+                    end_time: candles.last().unwrap().close_time,
                     release_id,
                     algorithm_version: profile.versions.algorithm_version.clone(),
                     parameter_version: profile.versions.parameter_version.clone(),
@@ -1757,16 +1911,17 @@ async fn print_ict_smc_grid_from_database() {
                     )
                 );
                 let started = Instant::now();
-                let replay = BacktestReplay::new(input, profile)
+                let replay = BacktestReplay::new(input, profile.clone())
                     .with_spread(tuning_spread())
                     .unwrap();
                 let result = replay
                     .run_ordered_iter(
                         evaluator.as_ref(),
-                        build_replay_frames_with_higher(
-                            candles,
-                            higher,
-                            tuning_warmup_bars(plan, timeframe),
+                        replay_frames_for_history(
+                            history,
+                            higher.map(|higher| &higher.history),
+                            &profile,
+                            plan,
                         ),
                         candles.len() as u64,
                     )
@@ -1868,7 +2023,8 @@ async fn print_rsi_v4_v5_grid_from_database() {
         if !filter.includes_timeframe(timeframe) {
             continue;
         }
-        let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
+        let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
+        let candles = history.evaluation_candles();
         if candles.len() < tuning_warmup_bars(PlanKind::Rsi, timeframe) {
             println!(
                 "{},{},SKIP,candles={}",
@@ -1878,12 +2034,24 @@ async fn print_rsi_v4_v5_grid_from_database() {
             );
             continue;
         }
-        run_rsi_comparison_for_timeframe(&symbol, timeframe, &candles);
+        let higher = match next_higher_timeframe(timeframe) {
+            Some(higher_timeframe) => {
+                Some(load_tuning_history(&pool, &symbol, higher_timeframe, max_bars).await)
+            }
+            None => None,
+        };
+        run_rsi_comparison_for_timeframe(&symbol, timeframe, &history, higher.as_ref());
     }
     pool.close().await;
 }
 
-fn run_rsi_comparison_for_timeframe(symbol: &Symbol, timeframe: Timeframe, candles: &[Candle]) {
+fn run_rsi_comparison_for_timeframe(
+    symbol: &Symbol,
+    timeframe: Timeframe,
+    history: &TuningHistory,
+    higher: Option<&TuningHistory>,
+) {
+    let candles = history.evaluation_candles();
     let base = rsi_parameters_for_timeframe(timeframe);
     let mut cases: Vec<(Candidate, Box<dyn PlanEvaluator>)> = vec![(
         Candidate {
@@ -1925,13 +2093,18 @@ fn run_rsi_comparison_for_timeframe(symbol: &Symbol, timeframe: Timeframe, candl
             account: None,
             code_commit_hash: "local-rsi-v4-v5-comparison".to_owned(),
         };
-        let replay = BacktestReplay::new(input, profile)
+        let replay = BacktestReplay::new(input, profile.clone())
             .with_spread(tuning_spread())
             .unwrap();
         let result = replay
             .run_ordered_iter(
                 evaluator.as_ref(),
-                rsi_comparison_replay_frames(candles, tuning_warmup_bars(PlanKind::Rsi, timeframe)),
+                replay_frames_for_history(
+                    history,
+                    higher.map(|higher| &higher.history),
+                    &profile,
+                    PlanKind::Rsi,
+                ),
                 candles.len() as u64,
             )
             .unwrap_or_else(|error| {
@@ -2033,13 +2206,14 @@ async fn print_ict_gate_breakdown_from_database() {
         .expect("connect database");
     let symbol = tuning_symbol();
     let mut candles_by_timeframe = std::collections::BTreeMap::new();
+    let load_timeframes = ict_smc_tuning_load_timeframes(&filter);
     for timeframe in Timeframe::ALL {
-        if !filter.includes_timeframe(timeframe) {
+        if !load_timeframes.contains(&timeframe) {
             continue;
         }
-        let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
-        if candles.len() >= tuning_warmup_bars(PlanKind::Ict, timeframe) {
-            candles_by_timeframe.insert(timeframe, candles);
+        let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
+        if history.evaluation_candles().len() >= tuning_warmup_bars(PlanKind::Ict, timeframe) {
+            candles_by_timeframe.insert(timeframe, history);
         }
     }
 
@@ -2050,16 +2224,24 @@ async fn print_ict_gate_breakdown_from_database() {
         if !filter.includes_timeframe(timeframe) {
             continue;
         }
-        let Some(candles) = candles_by_timeframe.get(&timeframe) else {
+        let Some(history) = candles_by_timeframe.get(&timeframe) else {
             println!("{},0,SKIP", timeframe.as_str());
             continue;
         };
         let higher_timeframe = next_higher_timeframe(timeframe);
         let higher = higher_timeframe.and_then(|timeframe| candles_by_timeframe.get(&timeframe));
-        let frames = build_replay_frames_with_higher(
-            candles,
-            higher,
-            tuning_warmup_bars(PlanKind::Ict, timeframe),
+        let profile = default_runtime_profile(
+            uuid::Uuid::now_v7(),
+            symbol.clone(),
+            PlanKind::Ict,
+            timeframe,
+        )
+        .expect("ict profile");
+        let frames = replay_frames_for_history(
+            history,
+            higher.map(|higher| &higher.history),
+            &profile,
+            PlanKind::Ict,
         );
         let mut breakdown = IctGateBreakdown::default();
         for frame in frames {
@@ -2238,22 +2420,24 @@ async fn print_low_timeframe_staged_tuning_from_database() {
         .await
         .expect("connect database");
     let symbol = tuning_symbol();
-    let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
+    let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
+    let candles = history.evaluation_candles();
     let split = ChronologicalBoundaries::new(candles.len()).expect("chronological split");
     let replay_end = staged_replay_end(stage, &split);
-    let higher_timeframe = if matches!(
-        plan,
-        PlanKind::Ict | PlanKind::Smc | PlanKind::TrendBreakout
-    ) {
+    let higher_timeframe = if plan == PlanKind::SessionBreakout {
+        None
+    } else {
         next_higher_timeframe(timeframe)
-    } else {
-        None
     };
-    let higher = if let Some(higher_timeframe) = higher_timeframe {
-        Some(load_candles(&pool, &symbol, higher_timeframe, max_bars).await)
-    } else {
-        None
+    let higher = match higher_timeframe {
+        Some(higher_timeframe) => {
+            Some(load_tuning_history(&pool, &symbol, higher_timeframe, max_bars).await)
+        }
+        None => None,
     };
+    let frame_profile =
+        default_runtime_profile(uuid::Uuid::now_v7(), symbol.clone(), plan, timeframe)
+            .expect("frame profile");
     let evaluator = runtime_replay_evaluator(plan);
     let mut sessions = candidates
         .into_iter()
@@ -2291,10 +2475,10 @@ async fn print_low_timeframe_staged_tuning_from_database() {
             (candidate, session)
         })
         .collect::<Vec<_>>();
-    for frame in replay_frames_with_higher_for_plan(
-        &candles,
-        higher.as_ref(),
-        tuning_warmup_bars(plan, timeframe),
+    for frame in replay_frames_for_history(
+        &history,
+        higher.as_ref().map(|higher| &higher.history),
+        &frame_profile,
         plan,
     )
     .take(replay_end)
@@ -2308,7 +2492,7 @@ async fn print_low_timeframe_staged_tuning_from_database() {
     );
     for (candidate, session) in sessions {
         let result = session.finish(replay_end as u64);
-        let metrics = chronological_tuning_metrics(&candles, &result.trades)
+        let metrics = chronological_tuning_metrics(candles, &result.trades)
             .expect("chronological stage metrics");
         println!(
             "{}",
@@ -2357,20 +2541,22 @@ async fn print_selected_candidate_validation_from_database() {
         .await
         .expect("connect database");
     let symbol = tuning_symbol();
-    let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
-    let higher_timeframe = if matches!(
-        plan,
-        PlanKind::Ict | PlanKind::Smc | PlanKind::TrendBreakout
-    ) {
+    let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
+    let candles = history.evaluation_candles();
+    let higher_timeframe = if plan == PlanKind::SessionBreakout {
+        None
+    } else {
         next_higher_timeframe(timeframe)
-    } else {
-        None
     };
-    let higher = if let Some(higher_timeframe) = higher_timeframe {
-        Some(load_candles(&pool, &symbol, higher_timeframe, max_bars).await)
-    } else {
-        None
+    let higher = match higher_timeframe {
+        Some(higher_timeframe) => {
+            Some(load_tuning_history(&pool, &symbol, higher_timeframe, max_bars).await)
+        }
+        None => None,
     };
+    let frame_profile =
+        default_runtime_profile(uuid::Uuid::now_v7(), symbol.clone(), plan, timeframe)
+            .expect("frame profile");
     let include_baseline = std::env::var("GOLD_TUNING_INCLUDE_BASELINE")
         .ok()
         .is_some_and(|value| value == "1");
@@ -2413,10 +2599,10 @@ async fn print_selected_candidate_validation_from_database() {
             (candidate, session)
         })
         .collect::<Vec<_>>();
-    for frame in replay_frames_with_higher_for_plan(
-        &candles,
-        higher.as_ref(),
-        tuning_warmup_bars(plan, timeframe),
+    for frame in replay_frames_for_history(
+        &history,
+        higher.as_ref().map(|higher| &higher.history),
+        &frame_profile,
         plan,
     ) {
         for (_, session) in &mut sessions {
@@ -2445,7 +2631,7 @@ async fn print_selected_candidate_validation_from_database() {
             plan,
             timeframe,
             &candidate.label,
-            &candles,
+            candles,
             &result.trades,
         );
     }
@@ -2469,17 +2655,18 @@ async fn print_rsi_qm_grid_from_database() {
         .expect("connect database");
     let symbol = tuning_symbol();
     let mut candles_by_timeframe = std::collections::BTreeMap::new();
+    let load_timeframes = ict_smc_tuning_load_timeframes(&filter);
     for timeframe in Timeframe::ALL {
-        if !filter.includes_timeframe(timeframe) {
+        if !load_timeframes.contains(&timeframe) {
             continue;
         }
-        let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
-        if candles.len() < 240 {
+        let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
+        if history.evaluation_candles().len() < 240 {
             println!(
                 "{},{},SKIP,candles={}",
                 symbol.as_str(),
                 timeframe.as_str(),
-                candles.len()
+                history.evaluation_candles().len()
             );
             continue;
         }
@@ -2487,9 +2674,9 @@ async fn print_rsi_qm_grid_from_database() {
             "{},{},LOAD,candles={}",
             symbol.as_str(),
             timeframe.as_str(),
-            candles.len()
+            history.evaluation_candles().len()
         );
-        candles_by_timeframe.insert(timeframe, candles);
+        candles_by_timeframe.insert(timeframe, history);
     }
 
     for plan in [PlanKind::Rsi, PlanKind::Quasimodo] {
@@ -2517,9 +2704,12 @@ async fn print_rsi_qm_grid_from_database() {
                 if !filter.includes_timeframe(timeframe) {
                     continue;
                 }
-                let Some(candles) = candles_by_timeframe.get(&timeframe) else {
+                let Some(history) = candles_by_timeframe.get(&timeframe) else {
                     continue;
                 };
+                let candles = history.evaluation_candles();
+                let higher = next_higher_timeframe(timeframe)
+                    .and_then(|timeframe| candles_by_timeframe.get(&timeframe));
                 candle_count += candles.len() as u64;
                 let release_id = uuid::Uuid::now_v7();
                 let mut profile =
@@ -2537,7 +2727,7 @@ async fn print_rsi_qm_grid_from_database() {
                     plan,
                     target_timeframe: timeframe,
                     start_time: candles.first().unwrap().open_time,
-                    end_time: candles.last().unwrap().open_time,
+                    end_time: candles.last().unwrap().close_time,
                     release_id,
                     algorithm_version: profile.versions.algorithm_version.clone(),
                     parameter_version: profile.versions.parameter_version.clone(),
@@ -2559,13 +2749,18 @@ async fn print_rsi_qm_grid_from_database() {
                     )
                 );
                 let started = Instant::now();
-                let replay = BacktestReplay::new(input, profile)
+                let replay = BacktestReplay::new(input, profile.clone())
                     .with_spread(tuning_spread())
                     .unwrap();
                 let result = replay
                     .run_ordered_iter(
                         evaluator.as_ref(),
-                        build_replay_frames_for_plan(candles, 200, plan),
+                        replay_frames_for_history(
+                            history,
+                            higher.map(|higher| &higher.history),
+                            &profile,
+                            plan,
+                        ),
                         candles.len() as u64,
                     )
                     .unwrap_or_else(|error| {
@@ -2658,7 +2853,8 @@ async fn print_trend_mean_grid_from_database() {
     let symbol = tuning_symbol();
     let mut candles_by_timeframe = std::collections::BTreeMap::new();
     for timeframe in trend_mean_tuning_load_timeframes(&filter) {
-        let candles = load_candles(&pool, &symbol, timeframe, max_bars).await;
+        let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
+        let candles = history.evaluation_candles();
         if candles.len() < tuning_warmup_bars(PlanKind::TrendBreakout, timeframe) {
             println!(
                 "{},{},SKIP,candles={}",
@@ -2674,7 +2870,7 @@ async fn print_trend_mean_grid_from_database() {
             timeframe.as_str(),
             candles.len()
         );
-        candles_by_timeframe.insert(timeframe, candles);
+        candles_by_timeframe.insert(timeframe, history);
     }
 
     for plan in [
@@ -2707,13 +2903,14 @@ async fn print_trend_mean_grid_from_database() {
             if !filter.includes_timeframe(timeframe) {
                 continue;
             }
-            let Some(candles) = candles_by_timeframe.get(&timeframe) else {
+            let Some(history) = candles_by_timeframe.get(&timeframe) else {
                 continue;
             };
-            let higher_timeframe = if plan == PlanKind::TrendBreakout {
-                next_higher_timeframe(timeframe)
-            } else {
+            let candles = history.evaluation_candles();
+            let higher_timeframe = if plan == PlanKind::SessionBreakout {
                 None
+            } else {
+                next_higher_timeframe(timeframe)
             };
             let higher =
                 higher_timeframe.and_then(|timeframe| candles_by_timeframe.get(&timeframe));
@@ -2744,7 +2941,7 @@ async fn print_trend_mean_grid_from_database() {
                     plan,
                     target_timeframe: timeframe,
                     start_time: candles.first().unwrap().open_time,
-                    end_time: candles.last().unwrap().open_time,
+                    end_time: candles.last().unwrap().close_time,
                     release_id,
                     algorithm_version: profile.versions.algorithm_version.clone(),
                     parameter_version: profile.versions.parameter_version.clone(),
@@ -2766,16 +2963,16 @@ async fn print_trend_mean_grid_from_database() {
                     )
                 );
                 let started = Instant::now();
-                let replay = BacktestReplay::new(input, profile)
+                let replay = BacktestReplay::new(input, profile.clone())
                     .with_spread(tuning_spread())
                     .unwrap();
                 let result = replay
                     .run_ordered_iter(
                         evaluator.as_ref(),
-                        replay_frames_with_higher_for_plan(
-                            candles,
-                            higher,
-                            tuning_warmup_bars(plan, timeframe),
+                        replay_frames_for_history(
+                            history,
+                            higher.map(|higher| &higher.history),
+                            &profile,
                             plan,
                         ),
                         candles.len() as u64,
@@ -2871,35 +3068,62 @@ async fn print_trend_mean_grid_from_database() {
     pool.close().await;
 }
 
+struct TuningHistory {
+    history: History,
+    evaluation_start: usize,
+}
+
+impl TuningHistory {
+    fn evaluation_candles(&self) -> &[market_domain::Candle] {
+        &self.history.candles[self.evaluation_start..]
+    }
+}
+
+async fn load_tuning_history(
+    pool: &sqlx::PgPool,
+    symbol: &Symbol,
+    timeframe: Timeframe,
+    max_bars: i64,
+) -> TuningHistory {
+    let max_bars = usize::try_from(max_bars).expect("positive tuning max bars");
+    let cutoff = common_closed_candle_cutoff(pool, symbol).await;
+    let overrides = crate::session_history::parse_session_overrides(
+        include_str!("../../../../config/commodity-session-overrides.json"),
+        "COMMODITY",
+    )
+    .expect("parse tuning session overrides");
+    let loader = crate::tuning_dataset::TuningDatasetLoader::new(
+        pool.clone(),
+        "commodity-session-policy-v2",
+        overrides.version,
+    );
+    let (history, audit) = load_replay_history(
+        pool,
+        &loader,
+        symbol,
+        timeframe,
+        cutoff,
+        max_bars.saturating_add(RUNTIME_RAW_WINDOW),
+    )
+    .await;
+    println!("{}", crate::tuning_dataset::dataset_audit_line(&audit));
+    let evaluation_start = history.candles.len().saturating_sub(max_bars);
+    TuningHistory {
+        history,
+        evaluation_start,
+    }
+}
+
 async fn load_candles(
     pool: &sqlx::PgPool,
     symbol: &Symbol,
     timeframe: Timeframe,
     max_bars: i64,
 ) -> Vec<market_domain::Candle> {
-    let overrides = crate::session_history::parse_session_overrides(
-        include_str!("../../../../config/commodity-session-overrides.json"),
-        "COMMODITY",
-    )
-    .expect("parse tuning session overrides");
-    let dataset = crate::tuning_dataset::TuningDatasetLoader::new(
-        pool.clone(),
-        "commodity-session-policy-v2",
-        overrides.version,
-    )
-    .load(
-        symbol,
-        timeframe,
-        None,
-        usize::try_from(max_bars).expect("positive tuning max bars"),
-    )
-    .await
-    .expect("load session-clean tuning candles");
-    println!(
-        "{}",
-        crate::tuning_dataset::dataset_audit_line(&dataset.audit)
-    );
-    dataset.candles
+    load_tuning_history(pool, symbol, timeframe, max_bars)
+        .await
+        .evaluation_candles()
+        .to_vec()
 }
 
 fn build_tuning_facts_for_plan(
@@ -3457,132 +3681,81 @@ fn build_qm_tuning_facts(
     Ok(facts)
 }
 
-fn build_replay_frames_for_plan<'a>(
-    candles: &'a [market_domain::Candle],
-    warmup_bars: usize,
+fn replay_frames_for_history<'a>(
+    tuning_history: &'a TuningHistory,
+    higher_history: Option<&'a History>,
+    profile: &'a MaterializedProfile,
     plan: PlanKind,
 ) -> impl Iterator<Item = ReplayFrame> + 'a {
-    candles.iter().enumerate().map(move |(index, candle)| {
-        let ready = index + 1 >= warmup_bars;
-        let start = index.saturating_sub(499);
-        let facts = if ready {
-            build_tuning_facts_for_plan(&candles[start..=index], plan).expect("facts")
-        } else {
-            Vec::new()
-        };
-        ReplayFrame {
-            candle: candle.clone(),
-            snapshot: CanonicalMarketSnapshot {
-                symbol: candle.symbol.clone(),
-                target_timeframe: candle.timeframe,
-                price_tick: Decimal::new(1, 2),
-                evaluated_closed_candle_time: candle.close_time,
-                readiness: if ready {
-                    Readiness::Ready
-                } else {
-                    Readiness::NotReady {
-                        reason: ReadinessReason::InsufficientHistory,
-                    }
-                },
-                target: TimeframeFacts {
-                    timeframe: candle.timeframe,
-                    evaluated_closed_candle_time: candle.close_time,
-                    facts,
-                },
-                higher_timeframes: Vec::new(),
-                primitive_versions: Vec::new(),
-            },
-            directives: Vec::new(),
-            warmup: !ready,
-        }
-    })
-}
-
-fn build_replay_frames_with_higher_for_plan(
-    candles: &[market_domain::Candle],
-    higher_candles: Option<&Vec<market_domain::Candle>>,
-    warmup_bars: usize,
-    plan: PlanKind,
-) -> Vec<ReplayFrame> {
-    replay_frames_with_higher_for_plan(candles, higher_candles, warmup_bars, plan).collect()
-}
-
-fn rsi_comparison_replay_frames(
-    candles: &[market_domain::Candle],
-    warmup_bars: usize,
-) -> impl Iterator<Item = ReplayFrame> + '_ {
-    replay_frames_with_higher_for_plan(candles, None, warmup_bars, PlanKind::Rsi)
-}
-
-fn replay_frames_with_higher_for_plan<'a>(
-    candles: &'a [market_domain::Candle],
-    higher_candles: Option<&'a Vec<market_domain::Candle>>,
-    warmup_bars: usize,
-    plan: PlanKind,
-) -> impl Iterator<Item = ReplayFrame> + 'a {
-    let mut higher_fact_cache = None::<(usize, TimeframeFacts)>;
-    candles.iter().enumerate().map(move |(index, candle)| {
-        let ready = index + 1 >= warmup_bars;
-        let start = index.saturating_sub(499);
-        let facts = if ready {
-            build_tuning_facts_for_plan(&candles[start..=index], plan).expect("facts")
-        } else {
-            Vec::new()
-        };
-        let higher_timeframes = higher_candles
-            .and_then(|higher| {
-                let end = higher
+    let history = &tuning_history.history;
+    let evaluation_start = tuning_history.evaluation_start;
+    let mut higher_fact_cache = None::<(usize, TimeframeFacts, usize)>;
+    history.candles[evaluation_start..]
+        .iter()
+        .enumerate()
+        .map(move |(offset, candle)| {
+            let index = evaluation_start + offset;
+            let window = fact_window(history, index, RUNTIME_RAW_WINDOW);
+            let target_count = window.len();
+            let unresolved_gap = has_recent_gap(history, candle.timeframe, candle.close_time);
+            let target_facts = if target_count < 50 {
+                Vec::new()
+            } else {
+                build_tuning_facts_for_plan(window, plan).expect("tuning target facts")
+            };
+            let higher = higher_history.and_then(|higher_history| {
+                let end = higher_history
+                    .candles
                     .partition_point(|higher_candle| higher_candle.close_time <= candle.close_time)
                     .checked_sub(1)?;
-                let start = end.saturating_sub(499);
-                if end + 1 < warmup_bars {
-                    return None;
-                }
-                if let Some((cached_end, cached)) = &higher_fact_cache
+                if let Some((cached_end, cached, count)) = &higher_fact_cache
                     && *cached_end == end
                 {
-                    return Some(cached.clone());
+                    return Some((cached.clone(), *count));
                 }
-                let higher_window = &higher[start..=end];
-                let higher_facts =
-                    build_higher_tuning_facts_for_plan(higher_window, plan).expect("higher facts");
-                let latest = higher_window.last().expect("higher window");
+                let higher_window = fact_window(higher_history, end, RUNTIME_RAW_WINDOW);
+                let count = higher_window.len();
+                let facts = if count < 50 {
+                    Vec::new()
+                } else {
+                    build_higher_tuning_facts_for_plan(higher_window, plan)
+                        .expect("tuning higher facts")
+                };
+                let latest = &higher_history.candles[end];
                 let facts = TimeframeFacts {
                     timeframe: latest.timeframe,
                     evaluated_closed_candle_time: latest.close_time,
-                    facts: higher_facts,
-                };
-                higher_fact_cache = Some((end, facts.clone()));
-                Some(facts)
-            })
-            .into_iter()
-            .collect();
-        ReplayFrame {
-            candle: candle.clone(),
-            snapshot: CanonicalMarketSnapshot {
-                symbol: candle.symbol.clone(),
-                target_timeframe: candle.timeframe,
-                price_tick: Decimal::new(1, 2),
-                evaluated_closed_candle_time: candle.close_time,
-                readiness: if ready {
-                    Readiness::Ready
-                } else {
-                    Readiness::NotReady {
-                        reason: ReadinessReason::InsufficientHistory,
-                    }
-                },
-                target: TimeframeFacts {
-                    timeframe: candle.timeframe,
-                    evaluated_closed_candle_time: candle.close_time,
                     facts,
+                };
+                higher_fact_cache = Some((end, facts.clone(), count));
+                Some((facts, count))
+            });
+            let readiness = frame_readiness(
+                profile,
+                unresolved_gap,
+                target_count,
+                higher.as_ref().map(|(_, count)| *count),
+            );
+            ReplayFrame {
+                candle: candle.clone(),
+                snapshot: CanonicalMarketSnapshot {
+                    symbol: candle.symbol.clone(),
+                    target_timeframe: candle.timeframe,
+                    price_tick: Decimal::new(1, 2),
+                    evaluated_closed_candle_time: candle.close_time,
+                    readiness,
+                    target: TimeframeFacts {
+                        timeframe: candle.timeframe,
+                        evaluated_closed_candle_time: candle.close_time,
+                        facts: target_facts,
+                    },
+                    higher_timeframes: higher.map(|(facts, _)| facts).into_iter().collect(),
+                    primitive_versions: Vec::new(),
                 },
-                higher_timeframes,
-                primitive_versions: Vec::new(),
-            },
-            directives: Vec::new(),
-            warmup: !ready,
-        }
-    })
+                directives: Vec::new(),
+                warmup: false,
+            }
+        })
 }
 
 fn has_fact_kind(facts: &[ConfirmedFact<Value>], kind: FactKind) -> bool {
@@ -3856,76 +4029,6 @@ fn tuning_candles(count: usize, timeframe: Timeframe) -> Vec<market_domain::Cand
             .expect("candle")
         })
         .collect()
-}
-
-fn build_replay_frames_with_higher<'a>(
-    candles: &'a [market_domain::Candle],
-    higher_candles: Option<&'a Vec<market_domain::Candle>>,
-    warmup_bars: usize,
-) -> impl Iterator<Item = ReplayFrame> + 'a {
-    let mut higher_fact_cache = None::<(usize, TimeframeFacts)>;
-    candles.iter().enumerate().map(move |(index, candle)| {
-        let ready = index + 1 >= warmup_bars;
-        let start = index.saturating_sub(499);
-        let facts = if ready {
-            build_ict_smc_tuning_facts(&candles[start..=index]).expect("facts")
-        } else {
-            Vec::new()
-        };
-        let higher_timeframes = higher_candles
-            .and_then(|higher| {
-                let end = higher
-                    .partition_point(|higher_candle| higher_candle.close_time <= candle.close_time)
-                    .checked_sub(1)?;
-                let start = end.saturating_sub(499);
-                if end + 1 < warmup_bars {
-                    return None;
-                }
-                if let Some((cached_end, cached)) = &higher_fact_cache
-                    && *cached_end == end
-                {
-                    return Some(cached.clone());
-                }
-                let higher_window = &higher[start..=end];
-                let higher_facts =
-                    build_ict_smc_higher_tuning_facts(higher_window).expect("higher facts");
-                let latest = higher_window.last().expect("higher window");
-                let facts = TimeframeFacts {
-                    timeframe: latest.timeframe,
-                    evaluated_closed_candle_time: latest.close_time,
-                    facts: higher_facts,
-                };
-                higher_fact_cache = Some((end, facts.clone()));
-                Some(facts)
-            })
-            .into_iter()
-            .collect();
-        ReplayFrame {
-            candle: candle.clone(),
-            snapshot: CanonicalMarketSnapshot {
-                symbol: candle.symbol.clone(),
-                target_timeframe: candle.timeframe,
-                price_tick: Decimal::new(1, 2),
-                evaluated_closed_candle_time: candle.close_time,
-                readiness: if ready {
-                    Readiness::Ready
-                } else {
-                    Readiness::NotReady {
-                        reason: ReadinessReason::InsufficientHistory,
-                    }
-                },
-                target: TimeframeFacts {
-                    timeframe: candle.timeframe,
-                    evaluated_closed_candle_time: candle.close_time,
-                    facts,
-                },
-                higher_timeframes,
-                primitive_versions: Vec::new(),
-            },
-            directives: Vec::new(),
-            warmup: !ready,
-        }
-    })
 }
 
 fn tuning_warmup_bars(plan: PlanKind, timeframe: Timeframe) -> usize {
@@ -4420,13 +4523,13 @@ fn trend_mean_tuning_load_timeframes(
     filter: &TuningFilter,
 ) -> std::collections::BTreeSet<Timeframe> {
     let mut timeframes = std::collections::BTreeSet::new();
-    let needs_trend_higher = filter.includes_plan(PlanKind::TrendBreakout);
+    let needs_higher = filter.plan != Some(PlanKind::SessionBreakout);
     for timeframe in Timeframe::ALL {
         if !filter.includes_timeframe(timeframe) {
             continue;
         }
         timeframes.insert(timeframe);
-        if needs_trend_higher && let Some(higher) = next_higher_timeframe(timeframe) {
+        if needs_higher && let Some(higher) = next_higher_timeframe(timeframe) {
             timeframes.insert(higher);
         }
     }
