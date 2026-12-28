@@ -260,6 +260,14 @@ pub(super) fn primitive_version(
     }
 }
 
+pub(super) fn liquidity_pool_tolerance(atr: Decimal) -> Decimal {
+    (atr * Decimal::new(25, 2)).max(Decimal::new(50, 2))
+}
+
+pub(super) fn liquidity_sweep_tolerance(atr: Decimal) -> Decimal {
+    (atr * Decimal::new(5, 2)).max(Decimal::new(10, 2))
+}
+
 pub fn build_facts(
     candles: &[market_domain::Candle],
 ) -> Result<Vec<ConfirmedFact<Value>>, Box<dyn std::error::Error + Send + Sync>> {
@@ -373,21 +381,29 @@ pub fn build_facts(
     )? {
         push_fact(&mut facts, fvg.id.clone(), &fvg, fvg.lifecycle)?;
     }
+    let liquidity_atr = atr_output
+        .values
+        .iter()
+        .rev()
+        .find_map(|value| *value)
+        .unwrap_or(Decimal::ZERO);
+    let pool_tolerance = liquidity_pool_tolerance(liquidity_atr);
+    let sweep_tolerance = liquidity_sweep_tolerance(liquidity_atr);
     let pools = detect_liquidity_pools(
         &structure.swings,
-        Decimal::new(50, 2),
+        pool_tolerance,
         &liquidity_version.algorithm_version,
         &liquidity_version.parameter_version,
     )?;
     for pool in &pools {
         let mut pool = pool.clone();
-        pool.lifecycle = analysis_core::pool_lifecycle(&pool, candles, Decimal::new(10, 2));
+        pool.lifecycle = analysis_core::pool_lifecycle(&pool, candles, sweep_tolerance);
         push_fact(&mut facts, pool.id.clone(), &pool, pool.lifecycle)?;
     }
     let sweeps = detect_liquidity_sweeps(
         &pools,
         candles,
-        Decimal::new(10, 2),
+        sweep_tolerance,
         &liquidity_version.algorithm_version,
         &liquidity_version.parameter_version,
     )?;
@@ -792,7 +808,7 @@ impl GapStatusSource for RuntimeGapStatusSource {
 
 #[cfg(test)]
 mod related_gap_tests {
-    use super::build_facts;
+    use super::{build_facts, liquidity_pool_tolerance, liquidity_sweep_tolerance};
     use analysis_core::FairValueGap;
     use analysis_domain::{FactKind, FactLifecycle};
     use market_domain::{Candle, Symbol, Timeframe};
@@ -821,6 +837,26 @@ mod related_gap_tests {
         candles.push(candle(60, 1_000, 1_010, 999, 1_009));
         candles.push(candle(61, 1_020, 1_120, 1_020, 1_120));
         candles
+    }
+
+    #[test]
+    fn liquidity_tolerances_scale_with_atr_and_keep_a_floor() {
+        assert_eq!(
+            liquidity_pool_tolerance(Decimal::new(1, 0)),
+            Decimal::new(50, 2)
+        );
+        assert_eq!(
+            liquidity_pool_tolerance(Decimal::new(8, 0)),
+            Decimal::new(2, 0)
+        );
+        assert_eq!(
+            liquidity_sweep_tolerance(Decimal::new(1, 0)),
+            Decimal::new(10, 2)
+        );
+        assert_eq!(
+            liquidity_sweep_tolerance(Decimal::new(8, 0)),
+            Decimal::new(4, 1)
+        );
     }
 
     fn related_gap_lifecycles(candles: &[Candle]) -> (FactLifecycle, FactLifecycle) {

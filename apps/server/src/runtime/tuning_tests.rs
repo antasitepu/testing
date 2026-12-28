@@ -1,3 +1,4 @@
+use super::facts::{liquidity_pool_tolerance, liquidity_sweep_tolerance};
 use super::replay_support::{
     History, RUNTIME_RAW_WINDOW, common_closed_candle_cutoff, fact_window, frame_readiness,
     has_recent_gap, load_history as load_replay_history,
@@ -3554,21 +3555,29 @@ fn build_ict_smc_tuning_facts(
     )? {
         push_fact(&mut facts, fvg.id.clone(), &fvg, fvg.lifecycle)?;
     }
+    let liquidity_atr = atr_output
+        .values
+        .iter()
+        .rev()
+        .find_map(|value| *value)
+        .unwrap_or(Decimal::ZERO);
+    let pool_tolerance = liquidity_pool_tolerance(liquidity_atr);
+    let sweep_tolerance = liquidity_sweep_tolerance(liquidity_atr);
     let pools = detect_liquidity_pools(
         &structure.swings,
-        Decimal::new(50, 2),
+        pool_tolerance,
         &liquidity_version.algorithm_version,
         &liquidity_version.parameter_version,
     )?;
     for pool in &pools {
         let mut pool = pool.clone();
-        pool.lifecycle = analysis_core::pool_lifecycle(&pool, candles, Decimal::new(10, 2));
+        pool.lifecycle = analysis_core::pool_lifecycle(&pool, candles, sweep_tolerance);
         push_fact(&mut facts, pool.id.clone(), &pool, pool.lifecycle)?;
     }
     let sweeps = detect_liquidity_sweeps(
         &pools,
         candles,
-        Decimal::new(10, 2),
+        sweep_tolerance,
         &liquidity_version.algorithm_version,
         &liquidity_version.parameter_version,
     )?;
@@ -3763,15 +3772,23 @@ fn build_qm_tuning_facts(
         }
     }
 
+    let liquidity_atr = atr_output
+        .values
+        .iter()
+        .rev()
+        .find_map(|value| *value)
+        .unwrap_or(Decimal::ZERO);
+    let pool_tolerance = liquidity_pool_tolerance(liquidity_atr);
+    let sweep_tolerance = liquidity_sweep_tolerance(liquidity_atr);
     let pools = detect_liquidity_pools(
         &structure.swings,
-        Decimal::new(50, 2),
+        pool_tolerance,
         &liquidity_version.algorithm_version,
         &liquidity_version.parameter_version,
     )?;
     for pool in &pools {
         let mut pool = pool.clone();
-        pool.lifecycle = analysis_core::pool_lifecycle(&pool, candles, Decimal::new(10, 2));
+        pool.lifecycle = analysis_core::pool_lifecycle(&pool, candles, sweep_tolerance);
         push_fact(&mut facts, pool.id.clone(), &pool, pool.lifecycle)?;
     }
     Ok(facts)
