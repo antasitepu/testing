@@ -12,6 +12,7 @@ const CLUSTER_TOLERANCE_ATR: (i64, u32) = (35, 2); // 0.35 ATR
 const ZONE_BUFFER_ATR: (i64, u32) = (10, 2); // 0.10 ATR
 const CLOSE_BREAK_BUFFER_ATR: (i64, u32) = (10, 2); // 0.10 ATR
 const WICK_PIERCE_BUFFER_ATR: (i64, u32) = (50, 2); // 0.50 ATR
+const MAX_FLIP_RETEST_BARS: i64 = 200;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +26,8 @@ pub struct SupportResistanceZoneDto {
     pub level: String,
     pub confirmed_at: i64,
     pub touches: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flipped_from: Option<SupportResistanceKind>,
     pub source: &'static str,
 }
 
@@ -142,30 +145,90 @@ fn zone_candidate(
     let raw_low = group.iter().map(|swing| swing.price).min()?;
     let raw_high = group.iter().map(|swing| swing.price).max()?;
     let confirmed_at = group.iter().map(|swing| swing.confirmed_at).max()?;
-    let valid = candles
+    let timeframe = group.first()?.id.timeframe;
+    let zone_low = (raw_low - zone_buffer).round_dp(6).normalize();
+    let zone_high = (raw_high + zone_buffer).round_dp(6).normalize();
+    let break_low = raw_low - close_buffer;
+    let break_high = raw_high + close_buffer;
+    let pierce_low = raw_low - pierce_buffer;
+    let pierce_high = raw_high + pierce_buffer;
+    let flip_horizon_ms = timeframe.duration_ms().saturating_mul(MAX_FLIP_RETEST_BARS);
+    let mut broken_at = None;
+    let mut flipped_at = None;
+    for candle in candles
         .iter()
         .filter(|candle| candle.close_time > confirmed_at)
-        .all(|candle| match kind {
-            SupportResistanceKind::Support => {
-                candle.close >= raw_low - close_buffer && candle.low >= raw_low - pierce_buffer
+    {
+        if let Some(broken_time) = broken_at {
+            if candle.close_time.saturating_sub(broken_time) > flip_horizon_ms {
+                return None;
             }
-            SupportResistanceKind::Resistance => {
-                candle.close <= raw_high + close_buffer && candle.high <= raw_high + pierce_buffer
+            match kind {
+                SupportResistanceKind::Resistance => {
+                    if candle.close < break_low {
+                        return None;
+                    }
+                    if candle.low <= zone_high
+                        && candle.low >= zone_low
+                        && candle.close >= zone_high
+                    {
+                        flipped_at = Some(candle.close_time);
+                        break;
+                    }
+                }
+                SupportResistanceKind::Support => {
+                    if candle.close > break_high {
+                        return None;
+                    }
+                    if candle.high >= zone_low
+                        && candle.high <= zone_high
+                        && candle.close <= zone_low
+                    {
+                        flipped_at = Some(candle.close_time);
+                        break;
+                    }
+                }
             }
-        });
-    if !valid {
-        return None;
+        } else {
+            match kind {
+                SupportResistanceKind::Resistance => {
+                    if candle.close > break_high {
+                        broken_at = Some(candle.close_time);
+                    } else if candle.high > pierce_high {
+                        return None;
+                    }
+                }
+                SupportResistanceKind::Support => {
+                    if candle.close < break_low {
+                        broken_at = Some(candle.close_time);
+                    } else if candle.low < pierce_low {
+                        return None;
+                    }
+                }
+            }
+        }
     }
-    let low = (raw_low - zone_buffer).round_dp(6).normalize();
-    let high = (raw_high + zone_buffer).round_dp(6).normalize();
+    let (final_kind, flipped_from, final_confirmed_at, touches) =
+        if let Some(flipped_at) = flipped_at {
+            let flipped_kind = match kind {
+                SupportResistanceKind::Support => SupportResistanceKind::Resistance,
+                SupportResistanceKind::Resistance => SupportResistanceKind::Support,
+            };
+            let touches = u32::try_from(group.len()).ok()?.saturating_add(1);
+            (flipped_kind, Some(kind), flipped_at, touches)
+        } else if broken_at.is_some() {
+            return None;
+        } else {
+            (kind, None, confirmed_at, u32::try_from(group.len()).ok()?)
+        };
+    let low = zone_low;
+    let high = zone_high;
     let level = ((raw_low + raw_high) / Decimal::TWO)
         .round_dp(6)
         .normalize();
-    let touches = u32::try_from(group.len()).ok()?;
     let first_pivot = group.iter().map(|swing| swing.pivot_open_time).min()?;
-    let timeframe = group.first()?.id.timeframe;
     let symbol = group.first()?.id.symbol.clone();
-    let kind_label = match kind {
+    let kind_label = match final_kind {
         SupportResistanceKind::Support => "support",
         SupportResistanceKind::Resistance => "resistance",
     };
@@ -174,17 +237,18 @@ fn zone_candidate(
             "sr-{}-{}-{}-{}",
             timeframe.as_str(),
             kind_label,
-            confirmed_at,
+            final_confirmed_at,
             first_pivot
         ),
         symbol,
         timeframe,
-        kind,
+        kind: final_kind,
         low: low.to_string(),
         high: high.to_string(),
         level: level.to_string(),
-        confirmed_at,
+        confirmed_at: final_confirmed_at,
         touches,
+        flipped_from,
         source: "SWING_CLUSTER",
     };
     let distance_from_price = (level - latest_price).abs();
@@ -192,7 +256,7 @@ fn zone_candidate(
         zone,
         low,
         high,
-        confirmed_at,
+        confirmed_at: final_confirmed_at,
         touches,
         distance_from_price,
     })
@@ -416,6 +480,97 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec![(4, "99.9"), (2, "199.9")]
         );
+    }
+
+    #[test]
+    fn resistance_flips_to_support_after_break_and_retest() {
+        let swings = vec![
+            swing(SwingKind::High, 100, 1_000, 900_000, 0),
+            swing(SwingKind::High, 100, 2_000, 1_800_000, 1),
+        ];
+        let candles = [
+            candle_decimal(
+                3_600_000,
+                Decimal::new(100, 0),
+                Decimal::new(102, 0),
+                Decimal::new(101, 0),
+            ),
+            candle_decimal(
+                4_500_000,
+                Decimal::new(100, 0),
+                Decimal::new(101, 0),
+                Decimal::new(1005, 1),
+            ),
+        ];
+        let zones = zones_from_swings(&swings, &candles, Decimal::new(1, 0), 10);
+
+        assert_eq!(zones.len(), 1);
+        assert_eq!(zones[0].kind, SupportResistanceKind::Support);
+        assert_eq!(
+            zones[0].flipped_from,
+            Some(SupportResistanceKind::Resistance)
+        );
+        assert_eq!(zones[0].touches, 3);
+        assert_eq!(zones[0].confirmed_at, 5_399_999);
+    }
+
+    #[test]
+    fn support_flips_to_resistance_after_break_and_retest() {
+        let swings = vec![
+            swing(SwingKind::Low, 100, 1_000, 900_000, 0),
+            swing(SwingKind::Low, 100, 2_000, 1_800_000, 1),
+        ];
+        let candles = [
+            candle_decimal(
+                3_600_000,
+                Decimal::new(98, 1),
+                Decimal::new(100, 0),
+                Decimal::new(99, 0),
+            ),
+            candle_decimal(
+                4_500_000,
+                Decimal::new(99, 0),
+                Decimal::new(100, 0),
+                Decimal::new(995, 1),
+            ),
+        ];
+        let zones = zones_from_swings(&swings, &candles, Decimal::new(1, 0), 10);
+
+        assert_eq!(zones.len(), 1);
+        assert_eq!(zones[0].kind, SupportResistanceKind::Resistance);
+        assert_eq!(zones[0].flipped_from, Some(SupportResistanceKind::Support));
+        assert_eq!(zones[0].touches, 3);
+    }
+
+    #[test]
+    fn broken_zone_without_a_retest_or_failed_flip_is_removed() {
+        let resistance = vec![
+            swing(SwingKind::High, 100, 1_000, 900_000, 0),
+            swing(SwingKind::High, 100, 2_000, 1_800_000, 1),
+        ];
+        let break_only = [candle_decimal(
+            3_600_000,
+            Decimal::new(100, 0),
+            Decimal::new(102, 0),
+            Decimal::new(101, 0),
+        )];
+        assert!(zones_from_swings(&resistance, &break_only, Decimal::new(1, 0), 10).is_empty());
+
+        let failed_break = [
+            candle_decimal(
+                3_600_000,
+                Decimal::new(100, 0),
+                Decimal::new(102, 0),
+                Decimal::new(101, 0),
+            ),
+            candle_decimal(
+                4_500_000,
+                Decimal::new(99, 1),
+                Decimal::new(100, 0),
+                Decimal::new(998, 1),
+            ),
+        ];
+        assert!(zones_from_swings(&resistance, &failed_break, Decimal::new(1, 0), 10).is_empty());
     }
 
     #[test]

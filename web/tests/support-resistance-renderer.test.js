@@ -77,6 +77,29 @@ test("renders zones from the latest server refresh and drops removed zones", () 
   );
 });
 
+test("labels flipped zones with their new kind", () => {
+  const chart = adapter();
+  const renderer = new SupportResistanceRenderer(chart);
+
+  renderer.render({
+    timeframe: "1m",
+    zones: [
+      zone("support-flip", "SUPPORT", "1m", "4080", "4082", "RESISTANCE"),
+      zone("resistance-flip", "RESISTANCE", "5m", "4090", "4092", "SUPPORT")
+    ],
+    marketTimeframes: ["1m", "5m"],
+    includeHigherTimeframes: true
+  });
+
+  assert.deepEqual(
+    chart.created.map((item) => [item.id, item.label]),
+    [
+      ["support-flip", "Support (flip)"],
+      ["resistance-flip", "5m Resistance (flip)"]
+    ]
+  );
+});
+
 test("can include higher timeframe zones with timeframe-aware labels", () => {
   const chart = adapter();
   const renderer = new SupportResistanceRenderer(chart);
@@ -101,6 +124,14 @@ test("can include higher timeframe zones with timeframe-aware labels", () => {
   );
 });
 
-function zone(zoneId, kind, timeframe, low, high) {
-  return { zoneId, kind, timeframe, low, high, confirmedAt: 1_782_290_699_999 };
+function zone(zoneId, kind, timeframe, low, high, flippedFrom = null) {
+  return {
+    zoneId,
+    kind,
+    timeframe,
+    low,
+    high,
+    flippedFrom,
+    confirmedAt: 1_782_290_699_999
+  };
 }

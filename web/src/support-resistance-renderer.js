@@ -60,6 +60,7 @@ export class SupportResistanceRenderer {
 }
 
 function supportResistanceLabel(zone, activeTimeframe) {
-  const label = zone.kind === "SUPPORT" ? "Support" : "Resistance";
+  const base = zone.kind === "SUPPORT" ? "Support" : "Resistance";
+  const label = zone.flippedFrom ? `${base} (flip)` : base;
   return zone.timeframe === activeTimeframe ? label : `${zone.timeframe} ${label}`;
 }
