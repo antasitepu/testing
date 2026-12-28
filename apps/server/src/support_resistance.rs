@@ -371,9 +371,9 @@ mod tests {
         )];
         let close_break = [candle_decimal(
             3_600_000,
-            Decimal::new(996, 1),
+            Decimal::new(997, 1),
             Decimal::new(101, 0),
-            Decimal::new(99, 0),
+            Decimal::new(998, 1),
         )];
         let deep_pierce = [candle_decimal(
             3_600_000,
