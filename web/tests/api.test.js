@@ -16,9 +16,7 @@ test("converts exact API candle at chart boundary", () => {
       open: "4187.40",
       high: "4187.40",
       low: "4186.65",
-      close: "4186.86",
-      volume: "250",
-      takerBuyVolume: "150"
+      close: "4186.86"
     }),
     {
       time: 1782151320,
@@ -26,9 +24,7 @@ test("converts exact API candle at chart boundary", () => {
       open: 4187.4,
       high: 4187.4,
       low: 4186.65,
-      close: 4186.86,
-      volume: "250",
-      takerBuyVolume: "150"
+      close: 4186.86
     }
   );
 });

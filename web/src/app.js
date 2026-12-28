@@ -112,7 +112,6 @@ const supportResistance = new SupportResistanceController({
 });
 const marketMetrics = new MarketMetricsController({
   symbol: SYMBOL,
-  activeTimeframe: () => timeframe.value,
   timeframes: chartMetricTimeframes,
   cards: marketMetricsCards,
   fetchRsi: fetchRsiMetrics,
@@ -139,7 +138,6 @@ const controller = new MarketChartController({
     !replayRef.current || replayRef.current.acceptLiveChartUpdate(),
   onCandleUpdate: (_type, interval, candle) => {
     if (interval === timeframe.value) {
-      marketMetrics.handleCandle(interval, candle);
       // Freeze S/R paint while replay owns the chart (state/metrics can still move).
       if (!replayRef.current || replayRef.current.acceptLiveChartUpdate()) {
         supportResistance.setLatestPrice(candle.close);
@@ -439,11 +437,10 @@ async function switchTimeframe(interval) {
   await switchTimeframeView(interval, {
     controller,
     replay,
-    resetActiveVolume: () => {
-      marketMetrics.resetVolume();
+    clearSupportResistance: () => {
       supportResistance.setLatestPrice(null);
+      supportResistance.clear();
     },
-    clearSupportResistance: () => supportResistance.clear(),
     renderMonitoringUi,
     loadSupportResistance: (timeframe) => supportResistance.load(timeframe),
     renderMarketMetrics: () => marketMetrics.render()

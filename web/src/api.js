@@ -41,9 +41,7 @@ export function toChartCandle(dto) {
     high: decimalNumber(dto.high, "high"),
     low: decimalNumber(dto.low, "low"),
     close: decimalNumber(dto.close, "close"),
-    closeTime: dto.closeTime ?? null,
-    volume: dto.volume ?? null,
-    takerBuyVolume: dto.takerBuyVolume ?? null
+    closeTime: dto.closeTime ?? null
   };
 }
 

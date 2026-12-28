@@ -35,9 +35,7 @@ function toChartCandle(candle) {
     high: Number(candle.high),
     low: Number(candle.low),
     close: Number(candle.close),
-    closeTime: candle.closeTime,
-    volume: candle.volume ?? null,
-    takerBuyVolume: candle.takerBuyVolume ?? null
+    closeTime: candle.closeTime
   };
 }
 
@@ -294,7 +292,7 @@ test("closed candle events notify dependent overlays", async () => {
   assert.deepEqual(closed, [["1m", 120_000]]);
 });
 
-test("forming and closed candle events notify live metric consumers", async () => {
+test("forming and closed candle events notify live update consumers", async () => {
   const chart = fakeChart();
   let streamOptions;
   const updates = [];
@@ -307,20 +305,20 @@ test("forming and closed candle events notify live metric consumers", async () =
     },
     toChartCandle,
     onStatus() {},
-    onCandleUpdate: (type, interval, candle) => updates.push([type, interval, candle.volume])
+    onCandleUpdate: (type, interval, candle) => updates.push([type, interval, candle.close])
   });
   await controller.switchTo("1m");
 
-  streamOptions.onEvent("forming", { ...dto(120_000), volume: "250" });
-  streamOptions.onEvent("closed", { ...dto(120_000), volume: "260" });
+  streamOptions.onEvent("forming", dto(120_000, "4101.00"));
+  streamOptions.onEvent("closed", dto(120_000, "4102.00"));
 
   assert.deepEqual(updates, [
-    ["forming", "1m", "250"],
-    ["closed", "1m", "260"]
+    ["forming", "1m", 4101],
+    ["closed", "1m", 4102]
   ]);
 });
 
-test("snapshot forming candle notifies live metric consumers immediately", async () => {
+test("snapshot forming candle notifies live update consumers immediately", async () => {
   const chart = fakeChart();
   let streamOptions;
   const updates = [];
@@ -334,20 +332,16 @@ test("snapshot forming candle notifies live metric consumers immediately", async
     toChartCandle,
     onStatus() {},
     onCandleUpdate: (type, interval, candle) =>
-      updates.push([type, interval, candle.volume, candle.takerBuyVolume])
+      updates.push([type, interval, candle.close])
   });
   await controller.switchTo("1m");
 
   streamOptions.onEvent("snapshot", {
     status: "READY",
-    forming: {
-      ...dto(120_000),
-      volume: "250",
-      takerBuyVolume: "150"
-    }
+    forming: dto(120_000, "4103.00")
   });
 
-  assert.deepEqual(updates, [["snapshot", "1m", "250", "150"]]);
+  assert.deepEqual(updates, [["snapshot", "1m", 4103]]);
 });
 
 test("active candle callback receives initial and forming candle close times", async () => {

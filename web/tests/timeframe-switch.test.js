@@ -21,7 +21,6 @@ test("clears unrelated monitoring state before waiting for the timeframe request
         return true;
       }
     },
-    resetActiveVolume: () => calls.push("reset-volume"),
     clearSupportResistance: () => calls.push("clear-sr"),
     renderMonitoringUi: () => calls.push("render-monitoring"),
     loadSupportResistance: async (interval) => {
@@ -36,7 +35,6 @@ test("clears unrelated monitoring state before waiting for the timeframe request
   await Promise.resolve();
 
   assert.deepEqual(calls, [
-    "reset-volume",
     "clear-sr",
     "render-monitoring",
     "switch:5m"
@@ -47,7 +45,6 @@ test("clears unrelated monitoring state before waiting for the timeframe request
   await Promise.resolve();
 
   assert.deepEqual(calls, [
-    "reset-volume",
     "clear-sr",
     "render-monitoring",
     "switch:5m",
@@ -58,7 +55,6 @@ test("clears unrelated monitoring state before waiting for the timeframe request
   await switching;
 
   assert.deepEqual(calls, [
-    "reset-volume",
     "clear-sr",
     "render-monitoring",
     "switch:5m",
@@ -78,7 +74,6 @@ test("keeps unrelated state cleared when controller rejects the switch", async (
         return false;
       }
     },
-    resetActiveVolume: () => calls.push("reset-volume"),
     clearSupportResistance: () => calls.push("clear-sr"),
     renderMonitoringUi: () => calls.push("render-monitoring"),
     loadSupportResistance: async () => calls.push("load-sr"),
@@ -86,7 +81,7 @@ test("keeps unrelated state cleared when controller rejects the switch", async (
   });
 
   assert.equal(switched, false);
-  assert.deepEqual(calls, ["reset-volume", "clear-sr", "render-monitoring", "switch:15m"]);
+  assert.deepEqual(calls, ["clear-sr", "render-monitoring", "switch:15m"]);
 });
 
 test("changing timeframe during history replay returns live instead of painting under replay", async () => {
@@ -106,7 +101,6 @@ test("changing timeframe during history replay returns live instead of painting 
         return true;
       }
     },
-    resetActiveVolume: () => calls.push("reset-volume"),
     clearSupportResistance: () => calls.push("clear-sr"),
     renderMonitoringUi: () => calls.push("render-monitoring"),
     loadSupportResistance: async (interval) => calls.push(`load-sr:${interval}`),
@@ -115,7 +109,6 @@ test("changing timeframe during history replay returns live instead of painting 
 
   assert.equal(switched, true);
   assert.deepEqual(calls, [
-    "reset-volume",
     "clear-sr",
     "render-monitoring",
     "return-live",

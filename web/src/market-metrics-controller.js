@@ -3,7 +3,6 @@ import { startMetricRefresh } from "./metric-refresh-scheduler.js";
 export class MarketMetricsController {
   constructor({
     symbol,
-    activeTimeframe,
     timeframes,
     cards,
     fetchRsi,
@@ -15,7 +14,6 @@ export class MarketMetricsController {
     AbortControllerClass = globalThis.AbortController
   }) {
     this.symbol = symbol;
-    this.activeTimeframe = activeTimeframe;
     this.timeframes = timeframes;
     this.cards = cards;
     this.fetchRsi = fetchRsi;
@@ -26,33 +24,16 @@ export class MarketMetricsController {
     this.reportError = reportError;
     this.AbortControllerClass = AbortControllerClass;
     this.rsi = [];
-    this.volume = null;
     this.rangeForecast = null;
     this.abort = null;
     this.rangeAbort = null;
     this.stopRefresh = null;
   }
 
-  handleCandle(interval, candle) {
-    if (interval !== this.activeTimeframe()) {
-      return;
-    }
-    this.volume = {
-      volume: candle.volume,
-      takerBuyVolume: candle.takerBuyVolume
-    };
-    this.render();
-  }
-
-  resetVolume() {
-    this.volume = null;
-  }
-
   render() {
     this.cards.render({
       timeframes: this.timeframes(),
       rsi: this.rsi,
-      volume: this.volume,
       rangeForecast: this.rangeForecast
     });
   }

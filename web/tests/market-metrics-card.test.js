@@ -5,8 +5,7 @@ import {
   formatEvents,
   rangeHorizon,
   rangeRows,
-  rsiRows,
-  volumeRows
+  rsiRows
 } from "../src/market-metrics-card.js";
 
 test("rsi rows render timeframe and numeric value only", () => {
@@ -26,24 +25,13 @@ test("rsi rows render timeframe and numeric value only", () => {
   );
 });
 
-test("volume rows render buyer and seller percentages", () => {
-  assert.deepEqual(
-    volumeRows({ volume: "250", takerBuyVolume: "150" }),
-    [
-      { label: "Buyer", value: "60.0%" },
-      { label: "Seller", value: "40.0%" }
-    ]
-  );
-});
-
-test("renders rsi, then range above volume, in a compact layout", () => {
+test("renders rsi card then range card in a compact layout", () => {
   const root = fakeElement("section");
   const cards = new MarketMetricsCards(root, { document: fakeDocument() });
 
   cards.render({
     timeframes: ["1m"],
     rsi: [{ timeframe: "1m", value: "42.8271" }],
-    volume: { volume: "250", takerBuyVolume: "150" },
     rangeForecast: { timeframe: "15m", horizonBars: 24, range: "43.24", atrRange: "52.09" }
   });
 
@@ -56,18 +44,9 @@ test("renders rsi, then range above volume, in a compact layout", () => {
       ["1m", "42.83"]
     ]
   );
-  const [rangeCard, volumeCard] = root.children[1].children;
-  assert.equal(root.children[1].className, "market-metrics__row");
+  assert.equal(root.children[1].className, "market-metric-card");
   assert.deepEqual(
-    volumeCard.children.map((row) => row.children.map((cell) => cell.textContent)),
-    [
-      ["Volume", "%"],
-      ["Buyer", "60.0%"],
-      ["Seller", "40.0%"]
-    ]
-  );
-  assert.deepEqual(
-    rangeCard.children.map((row) => row.children.map((cell) => cell.textContent)),
+    root.children[1].children.map((row) => row.children.map((cell) => cell.textContent)),
     [
       ["Range", "6h"],
       ["Est", "43.24"],

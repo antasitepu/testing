@@ -475,12 +475,6 @@ body,
   width: fit-content;
 }
 
-.market-metrics__row {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
 .drawer-toggle,
 .chart-toggle {
   min-height: 26px;

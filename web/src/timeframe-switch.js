@@ -3,14 +3,12 @@ export async function switchTimeframeView(
   {
     controller,
     replay = null,
-    resetActiveVolume,
     clearSupportResistance,
     renderMonitoringUi,
     loadSupportResistance,
     renderMarketMetrics
   }
 ) {
-  resetActiveVolume?.();
   clearSupportResistance?.();
   renderMonitoringUi();
   // Changing timeframe leaves history replay: returnLive reloads the live chart

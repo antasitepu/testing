@@ -7,21 +7,15 @@ export class MarketMetricsCards {
     this.root.setAttribute("aria-label", "Market metrics");
   }
 
-  render({ timeframes = [], rsi = [], volume = null, rangeForecast = null }) {
-    const signature = JSON.stringify({ timeframes, rsi, volume, rangeForecast });
+  render({ timeframes = [], rsi = [], rangeForecast = null }) {
+    const signature = JSON.stringify({ timeframes, rsi, rangeForecast });
     if (signature === this.lastRenderSignature) {
       return;
     }
     this.lastRenderSignature = signature;
-    const row = this.document.createElement("div");
-    row.className = "market-metrics__row";
-    row.append(
-      metricCard(this.document, "Range", rangeHorizon(rangeForecast), rangeRows(rangeForecast)),
-      metricCard(this.document, "Volume", "%", volumeRows(volume || {}))
-    );
     this.root.replaceChildren(
       metricCard(this.document, "TF", "RSI", rsiRows({ timeframes, rsi })),
-      row
+      metricCard(this.document, "Range", rangeHorizon(rangeForecast), rangeRows(rangeForecast))
     );
   }
 }
@@ -32,22 +26,6 @@ export function rsiRows({ timeframes = [], rsi = [] }) {
     label: timeframe,
     value: formatRsi(byTimeframe.get(timeframe))
   }));
-}
-
-export function volumeRows({ volume, takerBuyVolume } = {}) {
-  const total = numberValue(volume);
-  const buy = numberValue(takerBuyVolume);
-  if (total === null || buy === null || total <= 0) {
-    return [
-      { label: "Buyer", value: "-" },
-      { label: "Seller", value: "-" }
-    ];
-  }
-  const buyPercent = clampPercent((buy / total) * 100);
-  return [
-    { label: "Buyer", value: `${buyPercent.toFixed(1)}%` },
-    { label: "Seller", value: `${(100 - buyPercent).toFixed(1)}%` }
-  ];
 }
 
 const TIMEFRAME_MINUTES = { "1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440 };
@@ -132,8 +110,4 @@ function numberValue(value) {
   }
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
-}
-
-function clampPercent(value) {
-  return Math.min(100, Math.max(0, value));
 }

@@ -229,11 +229,10 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
       expect(label.x + label.width).toBeLessThanOrEqual(value.x);
     }
     const rangeBox = await card.boundingBox();
-    const volumeBox = await page.locator(".market-metric-card").nth(2).boundingBox();
     const rsiBox = await page.locator(".market-metric-card").nth(0).boundingBox();
-    expect(rangeBox.y + rangeBox.height).toBeLessThanOrEqual(volumeBox.y);
+    expect(rsiBox.y + rsiBox.height).toBeLessThanOrEqual(rangeBox.y);
     expect(Math.abs(rangeBox.x - rsiBox.x)).toBeLessThan(1);
-    expect(Math.abs(volumeBox.x - rsiBox.x)).toBeLessThan(1);
+    await expect(page.locator(".market-metric-card")).toHaveCount(2);
     if (viewport.width <= 480) {
       const toolbar = page.locator("#drawer-controls");
       const toolbarBox = await toolbar.boundingBox();
@@ -282,7 +281,7 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
     await stack.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
-    for (const locator of [card, page.locator(".market-metric-card").nth(2)]) {
+    for (const locator of [page.locator(".market-metric-card").nth(0), card]) {
       const box = await locator.boundingBox();
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
