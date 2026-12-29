@@ -144,10 +144,10 @@ test("desktop chart supports live update, timeframe switch, and paging", async (
   const box = await canvas.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.wheel(0, -900);
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    await page.mouse.move(box.x + box.width * 0.35, box.y + box.height / 2);
     await page.mouse.down();
-    await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2, {
+    await page.mouse.move(box.x + box.width * 0.92, box.y + box.height / 2, {
       steps: 12
     });
     await page.mouse.up();

@@ -42,6 +42,7 @@ function toChartCandle(candle) {
 function fakeChart() {
   return {
     fitCount: 0,
+    showLatestCount: 0,
     history: [],
     ranges: [],
     updates: [],
@@ -67,6 +68,9 @@ function fakeChart() {
     },
     fitContent() {
       this.fitCount += 1;
+    },
+    showLatest() {
+      this.showLatestCount += 1;
     }
   };
 }
@@ -386,10 +390,10 @@ test("switching resets the chart viewport to fit the latest candles", async () =
 
   await controller.switchTo("1m");
   assert.equal(chart.ranges.length, 0);
-  assert.equal(chart.fitCount, 1);
+  assert.equal(chart.showLatestCount, 1);
 
   await controller.switchTo("5m");
-  assert.equal(chart.fitCount, 2);
+  assert.equal(chart.showLatestCount, 2);
 });
 
 test("history limit can be configured per timeframe", async () => {

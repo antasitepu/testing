@@ -164,9 +164,13 @@ export class MarketChartController {
       this.#nextBefore = page.nextBefore;
       this.#chart.setHistory(this.#candles);
       this.#notifyActiveCandle(interval, this.#candles.at(-1));
-      // Reset the viewport on every timeframe switch so the latest candles are
-      // always visible without restoring a stale zoom/pan range.
-      this.#chart.fitContent();
+      // Reset the viewport on every timeframe switch to a comfortable window of
+      // recent candles, never restoring stale zoom/pan ranges.
+      if (typeof this.#chart.showLatest === "function") {
+        this.#chart.showLatest();
+      } else {
+        this.#chart.fitContent();
+      }
 
       const stream = this.#openMarketStream({
         symbol: this.#symbol,

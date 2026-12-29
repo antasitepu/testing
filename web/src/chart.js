@@ -227,6 +227,25 @@ export function createCandleChart(container) {
       chart.timeScale().fitContent();
       refreshPriceZones();
     },
+    showLatest(count = null) {
+      const total = candles.values().length;
+      if (total === 0) {
+        return;
+      }
+      const width = container.clientWidth || globalThis.innerWidth || 0;
+      const defaultCount = width > 0 && width < 600 ? 50 : 100;
+      const requested = count === null || count === undefined ? defaultCount : Number(count);
+      const target = Number.isFinite(requested) && requested >= 1 ? requested : defaultCount;
+      if (total <= target) {
+        chart.timeScale().fitContent();
+      } else {
+        chart.timeScale().setVisibleLogicalRange({
+          from: total - target,
+          to: total - 1
+        });
+      }
+      refreshPriceZones();
+    },
     destroy() {
       for (const handle of priceZones) {
         handle.element.remove();
