@@ -69,7 +69,7 @@ async fn starts_api_from_mock_exness_and_shuts_down() {
             overrides_path: PathBuf::from("config/commodity-session-overrides.json"),
             policy_version: "commodity-session-policy-v1".to_owned(),
         },
-        range_forecast_model: None,
+        range_forecast_models: Vec::new(),
         macro_events: PathBuf::from("config/macro-events.json"),
     };
     let (shutdown_tx, shutdown_rx) = oneshot::channel();

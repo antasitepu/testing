@@ -85,8 +85,11 @@ export function fetchRsiMetrics({ symbol, signal }) {
 }
 
 /** Display only: typical high-low range of the coming bars (vol-v1 model). */
-export function fetchRangeForecast({ symbol, signal }) {
+export function fetchRangeForecast({ symbol, interval, signal }) {
   const query = new URLSearchParams({ symbol });
+  if (interval) {
+    query.set("interval", interval);
+  }
   return fetchJson(`/api/v1/market-metrics/range-forecast?${query}`, signal);
 }
 

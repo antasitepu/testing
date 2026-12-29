@@ -30,13 +30,18 @@ test("market metrics controller loads the range forecast and refreshes it with R
   const renders = [];
   const scopes = [];
   let refresh = null;
+  const forecastCalls = [];
   const forecast = { timeframe: "15m", horizonBars: 24, range: "38.12", atrRange: "29.40" };
   const controller = new MarketMetricsController({
     symbol: "XAUUSD",
     timeframes: () => ["15m"],
+    timeframe: () => "30m",
     cards: { render: (state) => renders.push(state) },
     fetchRsi: async () => [],
-    fetchRangeForecast: async ({ symbol }) => ({ ...forecast, symbol }),
+    fetchRangeForecast: async ({ symbol, interval }) => {
+      forecastCalls.push({ symbol, interval });
+      return { ...forecast, symbol };
+    },
     scheduleRefresh: (options) => {
       refresh = options.refresh;
       return () => {};
@@ -48,6 +53,7 @@ test("market metrics controller loads the range forecast and refreshes it with R
   });
 
   await controller.loadRangeForecast();
+  assert.deepEqual(forecastCalls, [{ symbol: "XAUUSD", interval: "30m" }]);
   assert.deepEqual(renders.at(-1).rangeForecast, { ...forecast, symbol: "XAUUSD" });
 
   controller.startRefresh();

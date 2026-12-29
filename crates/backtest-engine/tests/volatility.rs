@@ -108,6 +108,7 @@ fn profile_origin(window: ResearchWindow, slot: usize, ratio: f64) -> Origin {
         ln_rd_harp: 0.0,
         ln_rw_harp: 0.0,
         ln_rm_harp: 0.0,
+        ln_downside: 0.0,
         slot,
         profile_ratio: ratio,
         ln_season: 0.0,
@@ -268,7 +269,7 @@ fn evaluate_fits_on_train_and_scores_every_window() {
     let report = evaluate(&candles, &atr, &ready, &windows, Timeframe::H1).unwrap();
 
     assert_eq!(report.profile.len(), 24);
-    assert_eq!(report.lines.len(), 12);
+    assert_eq!(report.lines.len(), 15);
     let origins = collect_origins(&candles, &atr, &ready, &windows, Timeframe::H1).unwrap();
     for line in &report.lines {
         assert_eq!(line.status, "OK", "{line:?}");
@@ -283,6 +284,7 @@ fn evaluate_fits_on_train_and_scores_every_window() {
             "ATR14_CAL" => 2,
             "HAR_RANGE" => 4,
             "HAR_RANGE_SEASONAL" | "HAR_RANGE_HARP_SEASONAL" => 5,
+            "HAR_RANGE_DOWNSIDE" => 6,
             other => panic!("unexpected model {other}"),
         };
         assert_eq!(line.coefficients.len(), expected_columns);
@@ -658,6 +660,7 @@ fn event_terms_cover_the_whole_horizon_and_no_more() {
         ln_rd_harp: 0.0,
         ln_rw_harp: 0.0,
         ln_rm_harp: 0.0,
+        ln_downside: 0.0,
         slot: 0,
         profile_ratio: 0.0,
         ln_season: 0.0,

@@ -9,8 +9,8 @@ use crate::tuning_protocol::{
     evaluate_promotion,
 };
 use analysis_core::{
-    Displacement, FairValueGap, FairValueGapDirection, LiquidityPool, LiquiditySide,
-    LiquiditySweep, StructureEvent,
+    ConfirmedSwing, Displacement, FairValueGap, FairValueGapDirection, LiquidityPool,
+    LiquiditySide, LiquiditySweep, StructureEvent, StructureEventKind, SwingKind,
 };
 use analysis_domain::{
     CanonicalMarketSnapshot, Direction, MaterializedProfile, QuasimodoParameters, ReadinessReason,
@@ -1711,6 +1711,18 @@ fn ict_smc_grid_includes_relaxed_sampling_candidates() {
         };
         parameters.max_entry_distance_atr == Some(Decimal::new(1, 0))
     }));
+    assert!(smc.iter().any(|candidate| {
+        let PlanParameters::Smc(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.max_entry_distance_atr == Some(Decimal::new(15, 1))
+    }));
+    assert!(ict.iter().any(|candidate| {
+        let PlanParameters::Ict(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.target_selection == analysis_domain::IctTargetSelection::NearestQualifyingRr
+    }));
 }
 
 #[test]
@@ -2474,6 +2486,250 @@ async fn print_ict_gate_breakdown_from_database() {
             breakdown.opposite_rr_pass_08,
             breakdown.nearest_unfilled_fvg,
             breakdown.nearest_rr_pass_08
+        );
+    }
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "manual QM diagnostic harness; requires DATABASE_URL and local candle history"]
+async fn print_qm_gate_breakdown_from_database() {
+    let _ = dotenvy::dotenv();
+    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL is required");
+    let max_bars = std::env::var("GOLD_TUNING_MAX_BARS")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(500);
+    let filter = tuning_filter_from_env();
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect database");
+    let symbol = tuning_symbol();
+    let mut candles_by_timeframe = std::collections::BTreeMap::new();
+    for timeframe in trend_mean_tuning_load_timeframes(&filter) {
+        let history = load_tuning_history(&pool, &symbol, timeframe, max_bars).await;
+        if history.evaluation_candles().len() >= tuning_warmup_bars(PlanKind::Quasimodo, timeframe)
+        {
+            candles_by_timeframe.insert(timeframe, history);
+        }
+    }
+    println!(
+        "timeframe,frames,ready,structureBreak,swingPair,validExtreme,neckline,age,atr,headShoulder,htfAllowed,entryDistance,targetAhead"
+    );
+    for timeframe in Timeframe::ALL {
+        if !filter.includes_timeframe(timeframe) {
+            continue;
+        }
+        let Some(history) = candles_by_timeframe.get(&timeframe) else {
+            println!("{},0,SKIP", timeframe.as_str());
+            continue;
+        };
+        let higher_timeframe = next_higher_timeframe(timeframe);
+        let higher = higher_timeframe.and_then(|timeframe| candles_by_timeframe.get(&timeframe));
+        let profile = default_runtime_profile(
+            uuid::Uuid::now_v7(),
+            symbol.clone(),
+            PlanKind::Quasimodo,
+            timeframe,
+        )
+        .expect("qm profile");
+        let PlanParameters::Quasimodo(parameters) = profile.parameters.clone() else {
+            unreachable!()
+        };
+        let frames = replay_frames_for_history(
+            history,
+            higher.map(|higher| &higher.history),
+            &profile,
+            PlanKind::Quasimodo,
+        );
+        let [
+            mut frames_count,
+            mut ready,
+            mut structure_breaks,
+            mut swing_pair,
+            mut valid_extreme,
+            mut neckline_ok,
+            mut age_ok,
+            mut atr_ok,
+            mut head_shoulder,
+            mut htf_allowed,
+            mut entry_distance,
+            mut target_ahead,
+        ] = [0_u64; 12];
+        let max_structure_age = timeframe
+            .duration_ms()
+            .saturating_mul(i64::from(parameters.max_structure_age_bars));
+        for frame in frames {
+            frames_count += 1;
+            let snapshot = &frame.snapshot;
+            if snapshot.readiness != Readiness::Ready {
+                continue;
+            }
+            ready += 1;
+            let mut highs =
+                decoded_facts::<ConfirmedSwing>(&snapshot.target.facts, FactKind::SwingHigh);
+            let mut lows =
+                decoded_facts::<ConfirmedSwing>(&snapshot.target.facts, FactKind::SwingLow);
+            highs.sort_by_key(|swing| swing.confirmed_at);
+            lows.sort_by_key(|swing| swing.confirmed_at);
+            let mut structures =
+                decoded_facts::<StructureEvent>(&snapshot.target.facts, FactKind::Structure);
+            structures.sort_by_key(|event| event.id.confirmed_at);
+            for structure_break in structures
+                .iter()
+                .rev()
+                .filter(|event| event.kind == StructureEventKind::BreakOfStructure)
+            {
+                structure_breaks += 1;
+                let (directional, neckline_swings, swing_kind) =
+                    if structure_break.direction == Direction::Sell {
+                        (&highs, &lows, SwingKind::High)
+                    } else {
+                        (&lows, &highs, SwingKind::Low)
+                    };
+                let matching: Vec<_> = directional
+                    .iter()
+                    .filter(|swing| swing.confirmed_at < structure_break.id.confirmed_at)
+                    .collect();
+                let Some(pair) = matching.windows(2).last() else {
+                    continue;
+                };
+                swing_pair += 1;
+                let (shoulder, head) = (pair[0], pair[1]);
+                let extreme_valid = if structure_break.direction == Direction::Sell {
+                    head.price > shoulder.price
+                } else {
+                    head.price < shoulder.price
+                };
+                if head.kind != swing_kind || !extreme_valid {
+                    continue;
+                }
+                valid_extreme += 1;
+                let Some(neckline) = neckline_swings
+                    .iter()
+                    .find(|swing| swing.id == structure_break.broken_swing_id)
+                else {
+                    continue;
+                };
+                if neckline.pivot_open_time <= shoulder.pivot_open_time
+                    || neckline.pivot_open_time >= head.pivot_open_time
+                    || neckline.confirmed_at >= structure_break.id.confirmed_at
+                {
+                    continue;
+                }
+                neckline_ok += 1;
+                if snapshot
+                    .evaluated_closed_candle_time
+                    .saturating_sub(structure_break.id.confirmed_at)
+                    > max_structure_age
+                {
+                    continue;
+                }
+                age_ok += 1;
+                let Some(atr) = latest_decimal_fact(snapshot, FactKind::Atr) else {
+                    continue;
+                };
+                if atr <= Decimal::ZERO {
+                    continue;
+                }
+                atr_ok += 1;
+                if (head.price - shoulder.price).abs()
+                    < atr * parameters.min_head_shoulder_atr_fraction
+                {
+                    continue;
+                }
+                head_shoulder += 1;
+                let htf_counter = snapshot
+                    .higher_timeframes
+                    .first()
+                    .and_then(|facts| {
+                        decoded_facts::<StructureEvent>(&facts.facts, FactKind::Structure)
+                            .into_iter()
+                            .max_by_key(|event| event.id.confirmed_at)
+                    })
+                    .is_some_and(|htf| {
+                        htf.direction != structure_break.direction
+                            && htf.direction != Direction::None
+                    });
+                if htf_counter {
+                    continue;
+                }
+                htf_allowed += 1;
+                let Some(latest_close) = latest_decimal_fact(snapshot, FactKind::MarketClose)
+                else {
+                    continue;
+                };
+                if (latest_close - shoulder.price).abs() / atr > parameters.max_entry_distance_atr {
+                    continue;
+                }
+                entry_distance += 1;
+                let stop = if structure_break.direction == Direction::Sell {
+                    head.price + atr * parameters.atr_buffer_multiplier
+                } else {
+                    head.price - atr * parameters.atr_buffer_multiplier
+                };
+                let risk = (shoulder.price - stop).abs();
+                if risk <= Decimal::ZERO {
+                    continue;
+                }
+                let target_side = if structure_break.direction == Direction::Sell {
+                    LiquiditySide::SellSide
+                } else {
+                    LiquiditySide::BuySide
+                };
+                let swing_target = neckline_swings
+                    .iter()
+                    .chain(directional.iter())
+                    .any(|swing| {
+                        swing.kind
+                            == if structure_break.direction == Direction::Sell {
+                                SwingKind::Low
+                            } else {
+                                SwingKind::High
+                            }
+                            && if structure_break.direction == Direction::Sell {
+                                swing.price < shoulder.price && swing.price < latest_close
+                            } else {
+                                swing.price > shoulder.price && swing.price > latest_close
+                            }
+                            && (swing.price - shoulder.price).abs() / risk >= parameters.minimum_rr
+                    });
+                let pool_target =
+                    decoded_facts::<LiquidityPool>(&snapshot.target.facts, FactKind::Liquidity)
+                        .into_iter()
+                        .any(|pool| {
+                            pool.side == target_side
+                                && pool.lifecycle == FactLifecycle::Confirmed
+                                && if structure_break.direction == Direction::Sell {
+                                    pool.level < shoulder.price && pool.level < latest_close
+                                } else {
+                                    pool.level > shoulder.price && pool.level > latest_close
+                                }
+                                && (pool.level - shoulder.price).abs() / risk
+                                    >= parameters.minimum_rr
+                        });
+                if swing_target || pool_target {
+                    target_ahead += 1;
+                }
+            }
+        }
+        println!(
+            "{},{},{},{},{},{},{},{},{},{},{},{},{}",
+            timeframe.as_str(),
+            frames_count,
+            ready,
+            structure_breaks,
+            swing_pair,
+            valid_extreme,
+            neckline_ok,
+            age_ok,
+            atr_ok,
+            head_shoulder,
+            htf_allowed,
+            entry_distance,
+            target_ahead
         );
     }
     pool.close().await;
@@ -4900,6 +5156,48 @@ fn ict_candidates(timeframe: Timeframe) -> Vec<Candidate> {
             }
         }
     }
+    for fvg_selection in [
+        IctFvgSelection::NearestAfterDisplacement,
+        IctFvgSelection::AnyUnfilled,
+    ] {
+        for sweep_bias_mode in [IctSweepBiasMode::SameBias, IctSweepBiasMode::OppositeBias] {
+            for minimum_rr in [Decimal::new(15, 1), Decimal::new(12, 1), Decimal::new(1, 0)] {
+                for atr_buffer_multiplier in [Decimal::new(2, 1), Decimal::new(1, 1)] {
+                    for entry_max_bars_valid in [10, 20, 30] {
+                        let label = format!(
+                            "ict-fvg{}-sweep{}-rr{}-atr{}-entry{}-qualrr",
+                            ict_fvg_label(fvg_selection),
+                            ict_sweep_label(sweep_bias_mode),
+                            minimum_rr,
+                            atr_buffer_multiplier,
+                            entry_max_bars_valid
+                        );
+                        candidates.push(Candidate {
+                            label,
+                            parameters: PlanParameters::Ict(IctParameters {
+                                higher_timeframe: next_higher_timeframe(timeframe),
+                                fvg_selection,
+                                sweep_bias_mode,
+                                target_selection:
+                                    analysis_domain::IctTargetSelection::NearestQualifyingRr,
+                                atr_period: 14,
+                                atr_buffer_multiplier,
+                                minimum_rr,
+                                bias_max_bars_valid: 20,
+                                sweep_max_bars_valid: 10,
+                                displacement_max_bars_valid: 5,
+                                entry_max_bars_valid,
+                                setup_age_limits: !matches!(
+                                    timeframe,
+                                    Timeframe::M30 | Timeframe::H1
+                                ),
+                            }),
+                        });
+                    }
+                }
+            }
+        }
+    }
     candidates
 }
 
@@ -4930,7 +5228,12 @@ fn smc_candidates(timeframe: Timeframe) -> Vec<Candidate> {
         for minimum_rr in [Decimal::new(15, 1), Decimal::new(12, 1), Decimal::new(1, 0)] {
             for atr_buffer_multiplier in [Decimal::new(2, 1), Decimal::new(1, 1)] {
                 for allow_any_unfilled_fvg in [false, true] {
-                    for max_entry_distance_atr in [None, Some(Decimal::new(1, 0))] {
+                    for max_entry_distance_atr in [
+                        None,
+                        Some(Decimal::new(1, 0)),
+                        Some(Decimal::new(15, 1)),
+                        Some(Decimal::new(2, 0)),
+                    ] {
                         let mut label = if allow_any_unfilled_fvg {
                             format!(
                                 "smc-htf{}-rr{}-atr{}-anyfvg",
@@ -4946,8 +5249,8 @@ fn smc_candidates(timeframe: Timeframe) -> Vec<Candidate> {
                                 atr_buffer_multiplier
                             )
                         };
-                        if max_entry_distance_atr.is_some() {
-                            label.push_str("-dist1");
+                        if let Some(distance) = max_entry_distance_atr {
+                            label.push_str(&format!("-dist{distance}"));
                         }
                         candidates.push(Candidate {
                             label,

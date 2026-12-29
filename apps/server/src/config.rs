@@ -16,7 +16,10 @@ const DEFAULT_ANALYSIS_BARRIER_GRACE_SECONDS: u16 = 10;
 const DEFAULT_BACKTEST_MAX_CONCURRENT_RUNS: u16 = 1;
 const DEFAULT_SESSION_OVERRIDES_PATH: &str = "config/commodity-session-overrides.json";
 /// Shipped in every release by `deploy/release.sh` from the private `research/models`.
-const DEFAULT_RANGE_FORECAST_MODEL_PATH: &str = "models/range-forecast-xauusd-15m-vol-v1.json";
+const DEFAULT_RANGE_FORECAST_MODEL_PATHS: [&str; 2] = [
+    "models/range-forecast-xauusd-15m-vol-v1.json",
+    "models/range-forecast-xauusd-30m-vol-v1.json",
+];
 /// Shipped in every release by `deploy/release.sh`.
 const DEFAULT_MACRO_EVENTS_PATH: &str = "config/macro-events.json";
 const DEFAULT_SESSION_POLICY_VERSION: &str = "commodity-session-policy-v2";
@@ -85,9 +88,10 @@ pub struct AppConfig {
     pub analysis_barrier_grace_seconds: u16,
     pub backtest_max_concurrent_runs: u16,
     pub session_history: SessionHistoryConfig,
-    /// Frozen display-only range forecast model: `RANGE_FORECAST_MODEL_PATH`, the
-    /// release default when unset, `None` when set to `off` or empty.
-    pub range_forecast_model: Option<PathBuf>,
+    /// Frozen display-only range forecast models: `RANGE_FORECAST_MODEL_PATHS`
+    /// (comma-separated) or legacy `RANGE_FORECAST_MODEL_PATH`, release defaults
+    /// when unset, empty when set to `off`.
+    pub range_forecast_models: Vec<PathBuf>,
     /// Release calendar for the Range card (`MACRO_EVENTS_PATH`).
     pub macro_events: PathBuf,
 }
@@ -211,13 +215,22 @@ impl AppConfig {
                 )
                 .to_owned(),
             },
-            range_forecast_model: match values
-                .get("RANGE_FORECAST_MODEL_PATH")
+            range_forecast_models: match values
+                .get("RANGE_FORECAST_MODEL_PATHS")
+                .or_else(|| values.get("RANGE_FORECAST_MODEL_PATH"))
                 .map(|value| value.trim())
             {
-                None => Some(PathBuf::from(DEFAULT_RANGE_FORECAST_MODEL_PATH)),
-                Some("" | "off") => None,
-                Some(path) => Some(PathBuf::from(path)),
+                None => DEFAULT_RANGE_FORECAST_MODEL_PATHS
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect(),
+                Some("" | "off") => Vec::new(),
+                Some(paths) => paths
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|path| !path.is_empty())
+                    .map(PathBuf::from)
+                    .collect(),
             },
             macro_events: PathBuf::from(value_or(
                 values,

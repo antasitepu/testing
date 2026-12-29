@@ -7,6 +7,7 @@ export class MarketMetricsController {
     cards,
     fetchRsi,
     fetchRangeForecast = null,
+    timeframe = () => null,
     intervalMs = 60_000,
     scheduleRefresh = startMetricRefresh,
     guardNonFatal = (_scope, operation) => operation(),
@@ -18,6 +19,7 @@ export class MarketMetricsController {
     this.cards = cards;
     this.fetchRsi = fetchRsi;
     this.fetchRangeForecast = fetchRangeForecast;
+    this.timeframe = timeframe;
     this.intervalMs = intervalMs;
     this.scheduleRefresh = scheduleRefresh;
     this.guardNonFatal = guardNonFatal;
@@ -62,6 +64,7 @@ export class MarketMetricsController {
     this.rangeAbort = abort;
     const forecast = await this.fetchRangeForecast({
       symbol: this.symbol,
+      interval: this.timeframe?.() ?? undefined,
       signal: abort.signal
     });
     if (this.rangeAbort !== abort) {

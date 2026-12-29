@@ -95,18 +95,28 @@ pub struct HorizonForecast {
 }
 
 pub struct RangeForecaster {
-    model: RangeModel,
-    timeframe: Timeframe,
+    models: Vec<RangeModel>,
     sessions: Arc<dyn SessionStore>,
     events: Vec<MacroEvent>,
 }
 
 impl RangeForecaster {
     pub fn new(model: RangeModel, sessions: Arc<dyn SessionStore>) -> Result<Self, String> {
-        let timeframe = model.validated_timeframe()?;
+        Self::from_models(vec![model], sessions)
+    }
+
+    pub fn from_models(
+        models: Vec<RangeModel>,
+        sessions: Arc<dyn SessionStore>,
+    ) -> Result<Self, String> {
+        if models.is_empty() {
+            return Err("no range forecast model configured".to_owned());
+        }
+        for model in &models {
+            model.validated_timeframe()?;
+        }
         Ok(Self {
-            model,
-            timeframe,
+            models,
             sessions,
             events: Vec::new(),
         })
@@ -119,11 +129,21 @@ impl RangeForecaster {
     }
 
     pub fn from_file(path: &Path, sessions: Arc<dyn SessionStore>) -> Result<Self, String> {
-        let text = std::fs::read_to_string(path)
-            .map_err(|error| format!("read range forecast model {}: {error}", path.display()))?;
-        let model: RangeModel = serde_json::from_str(&text)
-            .map_err(|error| format!("parse range forecast model {}: {error}", path.display()))?;
+        let model = parse_model_file(path)?;
         Self::new(model, sessions)
+    }
+
+    fn model_for(&self, requested: Option<Timeframe>) -> Option<&RangeModel> {
+        requested
+            .and_then(|timeframe| {
+                self.models.iter().find(|model| {
+                    model
+                        .validated_timeframe()
+                        .is_ok_and(|candidate| candidate == timeframe)
+                })
+            })
+            .or_else(|| self.models.iter().find(|model| model.timeframe == "15m"))
+            .or_else(|| self.models.first())
     }
 
     pub async fn forecast(
@@ -133,22 +153,41 @@ impl RangeForecaster {
         symbol: &Symbol,
         now_ms: i64,
     ) -> Result<RangeForecastDto, ServiceError> {
-        if symbol.as_str() != self.model.symbol {
+        self.forecast_for(markets, candles, symbol, None, now_ms)
+            .await
+    }
+
+    pub async fn forecast_for(
+        &self,
+        markets: &dyn MarketStore,
+        candles: &dyn CandleStore,
+        symbol: &Symbol,
+        requested: Option<Timeframe>,
+        now_ms: i64,
+    ) -> Result<RangeForecastDto, ServiceError> {
+        let Some(model) = self.model_for(requested) else {
+            return Ok(RangeForecastDto::unavailable(
+                symbol,
+                "no range forecast model configured",
+            ));
+        };
+        if symbol.as_str() != model.symbol {
             return Ok(RangeForecastDto::unavailable(
                 symbol,
                 "no range forecast model for this symbol",
             ));
         }
+        let timeframe = model
+            .validated_timeframe()
+            .map_err(|reason| ServiceError::InvalidData(reason))?;
         let Some(market) = markets.load_market(symbol).await? else {
             return Ok(RangeForecastDto::unavailable(symbol, "unknown market"));
         };
-        let raw = candles
-            .latest(symbol, self.timeframe, None, RAW_LIMIT)
-            .await?;
+        let raw = candles.latest(symbol, timeframe, None, RAW_LIMIT).await?;
         let Some(first_open) = raw.first().map(|candle| candle.open_time) else {
             return Ok(RangeForecastDto::unavailable(symbol, "no candles"));
         };
-        let current_open = now_ms - now_ms.rem_euclid(self.timeframe.duration_ms());
+        let current_open = now_ms - now_ms.rem_euclid(timeframe.duration_ms());
         let sessions = self
             .sessions
             .between(
@@ -158,11 +197,11 @@ impl RangeForecaster {
             )
             .await?;
         let mut dto = RangeForecastDto::unavailable(symbol, "");
-        dto.timeframe = Some(self.timeframe);
-        dto.model = Some(format!("{}/{}", self.model.vol_version, self.model.model));
+        dto.timeframe = Some(timeframe);
+        dto.model = Some(format!("{}/{}", model.vol_version, model.model));
         match forecast_horizon(
-            &self.model,
-            self.timeframe,
+            model,
+            timeframe,
             raw,
             &sessions,
             market.onboard_time,
@@ -180,6 +219,13 @@ impl RangeForecaster {
         }
         Ok(dto)
     }
+}
+
+fn parse_model_file(path: &Path) -> Result<RangeModel, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|error| format!("read range forecast model {}: {error}", path.display()))?;
+    serde_json::from_str(&text)
+        .map_err(|error| format!("parse range forecast model {}: {error}", path.display()))
 }
 
 /// The forecast for the 24 tradable bars from the bar forming at `now_ms`, from

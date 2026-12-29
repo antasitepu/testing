@@ -119,6 +119,7 @@ const marketMetrics = new MarketMetricsController({
   cards: marketMetricsCards,
   fetchRsi: fetchRsiMetrics,
   fetchRangeForecast,
+  timeframe: () => timeframe.value,
   intervalMs: RSI_REFRESH_INTERVAL_MS,
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
   reportError: (scope, error) => errors.report(scope, error)
@@ -436,7 +437,6 @@ async function bootstrap() {
   });
   await switchTimeframe(timeframe.value);
   await marketMetrics.loadRsi();
-  errors.guard("range-forecast", () => marketMetrics.loadRangeForecast());
   marketMetrics.startRefresh();
   await monitoringController.start({
     loadInitialData: async () => {
@@ -459,6 +459,7 @@ async function switchTimeframe(interval) {
     loadSupportResistance: (timeframe) => supportResistance.load(timeframe),
     renderMarketMetrics: () => marketMetrics.render()
   });
+  errors.guard("range-forecast", () => marketMetrics.loadRangeForecast());
 }
 
 async function loadScalpingDashboard() {

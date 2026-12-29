@@ -12,9 +12,9 @@ use crate::{
 };
 #[cfg(test)]
 use analysis_core::{
-    ConfirmedSwing, DisplacementParameters, SwingParameters, calculate_adx, calculate_atr,
-    calculate_bollinger, calculate_chandelier, calculate_ema, calculate_previous_donchian,
-    calculate_rsi, detect_displacements_with_atr, detect_fair_value_gaps, detect_liquidity_pools,
+    DisplacementParameters, SwingParameters, calculate_adx, calculate_atr, calculate_bollinger,
+    calculate_chandelier, calculate_ema, calculate_previous_donchian, calculate_rsi,
+    detect_displacements_with_atr, detect_fair_value_gaps, detect_liquidity_pools,
     detect_liquidity_sweeps, detect_regular_divergence, detect_structure,
 };
 #[cfg(test)]
@@ -341,9 +341,23 @@ where
     .with_scalping_audits(scalping_audits)
     .with_runtime_health(runtime_health.subscribe());
     // Display only; a missing or invalid model leaves the card empty, never the app down.
-    let state = match &config.range_forecast_model {
-        Some(path) => match crate::range_forecast::RangeForecaster::from_file(
-            path,
+    let mut forecast_models = Vec::new();
+    for path in &config.range_forecast_models {
+        match std::fs::read_to_string(path)
+            .map_err(|error| format!("{}: {error}", path.display()))
+            .and_then(|text| {
+                serde_json::from_str::<analysis_core::range_forecast::RangeModel>(&text)
+                    .map_err(|error| format!("{}: {error}", path.display()))
+            }) {
+            Ok(model) => forecast_models.push(model),
+            Err(error) => tracing::warn!(%error, "range forecast model not loaded"),
+        }
+    }
+    let state = if forecast_models.is_empty() {
+        state
+    } else {
+        match crate::range_forecast::RangeForecaster::from_models(
+            forecast_models,
             Arc::new(SessionRepository::new(pool.clone())),
         ) {
             Ok(forecaster) => {
@@ -359,8 +373,7 @@ where
                 tracing::warn!(%error, "range forecast model not loaded");
                 state
             }
-        },
-        None => state,
+        }
     };
     let state = if config.auth_required {
         state.with_auth(Arc::new(crate::auth::AuthService::new(

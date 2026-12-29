@@ -6,6 +6,8 @@ Scripts in this directory are historical research tooling from the Binance
 deployment path.
 
 The `XAUUSDT` range forecast models under `research/models/` are historical
-artifacts. The validated Exness `XAUUSD` model is
-`research/models/range-forecast-xauusd-15m-vol-v1.json`; it is display-only and
-shipped to production by `deploy/release.sh` as the default range forecast.
+artifacts. The validated Exness `XAUUSD` models are the HARP
+`research/models/range-forecast-xauusd-15m-vol-v1.json` and
+`research/models/range-forecast-xauusd-30m-vol-v1.json`; they are display-only
+and `deploy/release.sh` ships both so the Range card follows the active
+timeframe.

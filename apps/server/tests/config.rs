@@ -46,10 +46,11 @@ fn production_defaults_are_loopback_and_use_exness_xauusd() {
         "commodity-session-policy-v2"
     );
     assert_eq!(
-        config.range_forecast_model,
-        Some(std::path::PathBuf::from(
-            "models/range-forecast-xauusd-15m-vol-v1.json"
-        ))
+        config.range_forecast_models,
+        vec![
+            std::path::PathBuf::from("models/range-forecast-xauusd-15m-vol-v1.json"),
+            std::path::PathBuf::from("models/range-forecast-xauusd-30m-vol-v1.json"),
+        ]
     );
     assert_eq!(
         config.macro_events,
@@ -58,24 +59,40 @@ fn production_defaults_are_loopback_and_use_exness_xauusd() {
 }
 
 #[test]
-fn range_forecast_model_path_can_be_replaced_or_switched_off() {
+fn range_forecast_model_paths_can_be_replaced_or_switched_off() {
     let mut custom = values();
     custom.insert(
-        "RANGE_FORECAST_MODEL_PATH".to_owned(),
-        " research/models/m.json ".to_owned(),
+        "RANGE_FORECAST_MODEL_PATHS".to_owned(),
+        " research/models/a.json , research/models/b.json ".to_owned(),
     );
     assert_eq!(
         AppConfig::from_values(&custom)
             .unwrap()
-            .range_forecast_model,
-        Some(std::path::PathBuf::from("research/models/m.json"))
+            .range_forecast_models,
+        vec![
+            std::path::PathBuf::from("research/models/a.json"),
+            std::path::PathBuf::from("research/models/b.json"),
+        ]
+    );
+    let mut legacy = values();
+    legacy.insert(
+        "RANGE_FORECAST_MODEL_PATH".to_owned(),
+        "research/models/m.json".to_owned(),
+    );
+    assert_eq!(
+        AppConfig::from_values(&legacy)
+            .unwrap()
+            .range_forecast_models,
+        vec![std::path::PathBuf::from("research/models/m.json")]
     );
     for disabled in ["off", ""] {
         let mut off = values();
-        off.insert("RANGE_FORECAST_MODEL_PATH".to_owned(), disabled.to_owned());
-        assert_eq!(
-            AppConfig::from_values(&off).unwrap().range_forecast_model,
-            None
+        off.insert("RANGE_FORECAST_MODEL_PATHS".to_owned(), disabled.to_owned());
+        assert!(
+            AppConfig::from_values(&off)
+                .unwrap()
+                .range_forecast_models
+                .is_empty()
         );
     }
 }

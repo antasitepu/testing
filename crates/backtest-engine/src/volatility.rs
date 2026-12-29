@@ -40,14 +40,16 @@ pub enum VolModel {
     HarRange,
     HarRangeSeasonal,
     HarRangeHarpSeasonal,
+    HarRangeDownside,
 }
 
 impl VolModel {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Atr14Cal,
         Self::HarRange,
         Self::HarRangeSeasonal,
         Self::HarRangeHarpSeasonal,
+        Self::HarRangeDownside,
     ];
 
     pub fn name(self) -> &'static str {
@@ -56,6 +58,7 @@ impl VolModel {
             Self::HarRange => "HAR_RANGE",
             Self::HarRangeSeasonal => "HAR_RANGE_SEASONAL",
             Self::HarRangeHarpSeasonal => "HAR_RANGE_HARP_SEASONAL",
+            Self::HarRangeDownside => "HAR_RANGE_DOWNSIDE",
         }
     }
 
@@ -82,6 +85,14 @@ impl VolModel {
                 origin.ln_rm_harp,
                 origin.ln_season,
             ],
+            Self::HarRangeDownside => vec![
+                1.0,
+                origin.ln_rd,
+                origin.ln_rw,
+                origin.ln_rm,
+                origin.ln_season,
+                origin.ln_downside,
+            ],
         }
     }
 }
@@ -103,6 +114,8 @@ pub struct Origin {
     pub ln_rd_harp: f64,
     pub ln_rw_harp: f64,
     pub ln_rm_harp: f64,
+    /// Log mean relative true range of down-close bars over the month.
+    pub ln_downside: f64,
     /// New York slot of bar `index`.
     pub slot: usize,
     /// `rtr_index / RM`, this origin's contribution to the profile.
@@ -160,10 +173,27 @@ pub fn collect_origins(
         sums[index + 1] = sums[index] + value.unwrap_or(0.0);
         missing[index + 1] = missing[index] + usize::from(value.is_none());
     }
+    let mut down_sums = vec![0.0; candles.len() + 1];
+    let mut down_counts = vec![0_usize; candles.len() + 1];
+    for index in 1..candles.len() {
+        let is_down = candles[index].close < candles[index - 1].close;
+        down_sums[index + 1] = down_sums[index]
+            + if is_down {
+                rtr[index].unwrap_or(0.0)
+            } else {
+                0.0
+            };
+        down_counts[index + 1] = down_counts[index] + usize::from(is_down && rtr[index].is_some());
+    }
     // Mean of `rtr` over the `bars` candles before `end`.
     let trailing_mean = |end: usize, bars: usize| -> Option<f64> {
         let start = end - bars;
         (missing[end] == missing[start]).then(|| (sums[end] - sums[start]) / bars as f64)
+    };
+    let trailing_down_mean = |end: usize, bars: usize| -> Option<f64> {
+        let start = end - bars;
+        let count = down_counts[end] - down_counts[start];
+        (count > 0).then(|| (down_sums[end] - down_sums[start]) / count as f64)
     };
 
     let mut result = Origins::default();
@@ -186,6 +216,10 @@ pub fn collect_origins(
             let high = span.iter().map(|candle| candle.high).max()?;
             let low = span.iter().map(|candle| candle.low).min()?;
             let rm = trailing_mean(index, lookbacks.month)?;
+            let ln_rm = positive_ln(rm)?;
+            let ln_downside = trailing_down_mean(index, lookbacks.month)
+                .and_then(positive_ln)
+                .unwrap_or(ln_rm);
             Some(Origin {
                 index,
                 window,
@@ -194,10 +228,11 @@ pub fn collect_origins(
                 x_atr: positive_ln(price_ratio(atr[index - 1]?, candles[index - 1].close)?)?,
                 ln_rd: positive_ln(trailing_mean(index, lookbacks.day)?)?,
                 ln_rw: positive_ln(trailing_mean(index, lookbacks.week)?)?,
-                ln_rm: positive_ln(rm)?,
+                ln_rm,
                 ln_rd_harp: 0.0,
                 ln_rw_harp: 0.0,
                 ln_rm_harp: 0.0,
+                ln_downside,
                 slot: new_york_slot(candles[index].open_time, timeframe),
                 profile_ratio: rtr[index]? / rm,
                 ln_season: 0.0,

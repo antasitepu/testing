@@ -102,6 +102,12 @@ struct MarketQuery {
 }
 
 #[derive(Deserialize)]
+struct RangeForecastQuery {
+    symbol: String,
+    interval: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct CandleQuery {
     symbol: String,
     interval: String,
@@ -239,9 +245,10 @@ async fn rsi_metrics(
 /// Display only: the typical high-low range of the coming 24 bars.
 async fn range_forecast(
     State(state): State<AppState>,
-    Query(query): Query<MarketQuery>,
+    Query(query): Query<RangeForecastQuery>,
 ) -> Result<Json<RangeForecastDto>, ApiError> {
     let symbol = parse_symbol(&query.symbol)?;
+    let requested = query.interval.as_deref().map(parse_timeframe).transpose()?;
     let Some(forecaster) = state.range_forecast.as_ref() else {
         return Ok(Json(RangeForecastDto::unavailable(
             &symbol,
@@ -254,10 +261,11 @@ async fn range_forecast(
             i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
         });
     forecaster
-        .forecast(
+        .forecast_for(
             state.markets.as_ref(),
             state.candles.as_ref(),
             &symbol,
+            requested,
             now_ms,
         )
         .await

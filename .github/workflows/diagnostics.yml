@@ -13,6 +13,7 @@ on:
         options:
           - primitive_counts
           - ict_gate_breakdown
+          - qm_gate_breakdown
         default: primitive_counts
       max_bars:
         description: Evaluated bars per timeframe (GOLD_TUNING_MAX_BARS)
@@ -110,6 +111,7 @@ jobs:
           case "$TEST_NAME" in
             primitive_counts) harness=print_primitive_counts_from_database ;;
             ict_gate_breakdown) harness=print_ict_gate_breakdown_from_database ;;
+            qm_gate_breakdown) harness=print_qm_gate_breakdown_from_database ;;
             *) echo "unknown test_name: $TEST_NAME"; exit 1 ;;
           esac
           GOLD_TUNING_MAX_BARS="$MAX_BARS" \
