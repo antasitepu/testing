@@ -91,6 +91,7 @@ fn profile_with_timeframe(
             minimum_rr: Decimal::new(15, 1),
             max_bars_valid: 5,
             allow_any_unfilled_fvg: false,
+            max_entry_distance_atr: None,
         }),
     };
     MaterializedProfile {

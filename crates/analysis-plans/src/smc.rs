@@ -228,6 +228,11 @@ fn find_setup(
         let Some(atr) = decimal_fact(snapshot, FactKind::Atr)? else {
             continue;
         };
+        if let Some(max_entry_distance_atr) = parameters.max_entry_distance_atr
+            && (latest_close - entry).abs() > atr * max_entry_distance_atr
+        {
+            continue;
+        }
         return Ok(Some(SmcSetup {
             direction,
             choch: choch.clone(),

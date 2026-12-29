@@ -134,6 +134,8 @@ pub struct SmcParameters {
     pub max_bars_valid: i32,
     #[serde(default, skip_serializing_if = "is_false")]
     pub allow_any_unfilled_fvg: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_entry_distance_atr: Option<Decimal>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -471,7 +473,11 @@ impl PlanParameters {
                     parameters.weighted_countertrend_penalty,
                     parameters.atr_buffer_multiplier,
                     parameters.minimum_rr,
-                ])
+                ])?;
+                if let Some(max_entry_distance_atr) = parameters.max_entry_distance_atr {
+                    positive_decimals(&[max_entry_distance_atr])?;
+                }
+                Ok(())
             }
             Self::Rsi(parameters) => {
                 positive_periods(&[

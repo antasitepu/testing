@@ -316,6 +316,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 minimum_rr,
                 max_bars_valid: 10,
                 allow_any_unfilled_fvg: false,
+                max_entry_distance_atr: None,
             })
         }
         PlanKind::Rsi => {

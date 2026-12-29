@@ -61,6 +61,7 @@ fn parameters(plan: PlanKind, timeframe: Timeframe) -> PlanParameters {
             minimum_rr: Decimal::new(15, 1),
             max_bars_valid: 10,
             allow_any_unfilled_fvg: false,
+            max_entry_distance_atr: None,
         }),
         PlanKind::Rsi => PlanParameters::Rsi(RsiPlanParameters {
             rsi_period: 14,

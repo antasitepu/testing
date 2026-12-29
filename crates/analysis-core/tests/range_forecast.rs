@@ -1,6 +1,6 @@
 use analysis_core::range_forecast::{
-    HORIZON_BARS, Lookbacks, RangeModel, har_features, new_york_slot, relative_true_ranges,
-    seasonal_feature,
+    HORIZON_BARS, Lookbacks, RangeModel, har_features, harp_features, new_york_slot,
+    relative_true_ranges, seasonal_feature,
 };
 use chrono::{TimeZone, Utc};
 use market_domain::{Candle, Symbol, Timeframe};
@@ -125,6 +125,24 @@ fn forecast_applies_the_frozen_coefficients_to_the_last_close() {
             .forecast(&candles, Decimal::new(200, 2), &opens[1..], Timeframe::H1)
             .is_none()
     );
+}
+
+#[test]
+fn harp_model_forecast_uses_periodicity_filtered_features() {
+    let candles = flat_hours(600);
+    let last_open = candles.last().unwrap().open_time;
+    let opens: Vec<i64> = (1..=24).map(|step| last_open + step * HOUR).collect();
+    let mut model = model();
+    model.model = "HAR_RANGE_HARP_SEASONAL".to_owned();
+    model.coefficients = vec![0.0, 1.0, 0.0, 0.0, 0.0];
+    assert_eq!(model.validated_timeframe(), Ok(Timeframe::H1));
+    let forecast = model
+        .forecast(&candles, Decimal::new(200, 2), &opens, Timeframe::H1)
+        .unwrap();
+    let [ln_rd_harp, _, _] = harp_features(&candles, &model.profile, Timeframe::H1).unwrap();
+    let expected = ln_rd_harp.exp() * 100.0;
+    assert!((forecast.range - expected).abs() < 1e-9 * expected);
+    assert!((harp_features(&candles[..528], &model.profile, Timeframe::H1)).is_none());
 }
 
 #[test]

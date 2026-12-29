@@ -1699,6 +1699,18 @@ fn ict_smc_grid_includes_relaxed_sampling_candidates() {
         };
         parameters.fvg_selection == IctFvgSelection::AnyUnfilled
     }));
+    assert!(ict.iter().any(|candidate| {
+        let PlanParameters::Ict(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.entry_max_bars_valid == 30
+    }));
+    assert!(smc.iter().any(|candidate| {
+        let PlanParameters::Smc(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.max_entry_distance_atr == Some(Decimal::new(1, 0))
+    }));
 }
 
 #[test]
@@ -1721,11 +1733,18 @@ fn grid_sharding_partitions_candidates_without_loss() {
 
 #[test]
 fn qm_grid_includes_lower_minimum_rr_candidates() {
-    assert!(qm_candidates().iter().any(|candidate| {
+    let candidates = qm_candidates();
+    assert!(candidates.iter().any(|candidate| {
         let PlanParameters::Quasimodo(parameters) = &candidate.parameters else {
             return false;
         };
         parameters.minimum_rr == Decimal::new(12, 1)
+    }));
+    assert!(candidates.iter().any(|candidate| {
+        let PlanParameters::Quasimodo(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.min_head_shoulder_atr_fraction == Decimal::new(25, 2)
     }));
 }
 
@@ -4846,7 +4865,7 @@ fn ict_candidates(timeframe: Timeframe) -> Vec<Candidate> {
                 Decimal::new(8, 1),
             ] {
                 for atr_buffer_multiplier in [Decimal::new(2, 1), Decimal::new(1, 1)] {
-                    for entry_max_bars_valid in [10, 20] {
+                    for entry_max_bars_valid in [10, 20, 30] {
                         let label = format!(
                             "ict-fvg{}-sweep{}-rr{}-atr{}-entry{}",
                             ict_fvg_label(fvg_selection),
@@ -4911,34 +4930,40 @@ fn smc_candidates(timeframe: Timeframe) -> Vec<Candidate> {
         for minimum_rr in [Decimal::new(15, 1), Decimal::new(12, 1), Decimal::new(1, 0)] {
             for atr_buffer_multiplier in [Decimal::new(2, 1), Decimal::new(1, 1)] {
                 for allow_any_unfilled_fvg in [false, true] {
-                    let label = if allow_any_unfilled_fvg {
-                        format!(
-                            "smc-htf{}-rr{}-atr{}-anyfvg",
-                            htf_mode_label(htf_mode),
-                            minimum_rr,
-                            atr_buffer_multiplier
-                        )
-                    } else {
-                        format!(
-                            "smc-htf{}-rr{}-atr{}",
-                            htf_mode_label(htf_mode),
-                            minimum_rr,
-                            atr_buffer_multiplier
-                        )
-                    };
-                    candidates.push(Candidate {
-                        label,
-                        parameters: PlanParameters::Smc(SmcParameters {
-                            higher_timeframe: next_higher_timeframe(timeframe),
-                            htf_mode,
-                            weighted_countertrend_penalty: Decimal::new(2, 1),
-                            atr_period: 14,
-                            atr_buffer_multiplier,
-                            minimum_rr,
-                            max_bars_valid: 10,
-                            allow_any_unfilled_fvg,
-                        }),
-                    });
+                    for max_entry_distance_atr in [None, Some(Decimal::new(1, 0))] {
+                        let mut label = if allow_any_unfilled_fvg {
+                            format!(
+                                "smc-htf{}-rr{}-atr{}-anyfvg",
+                                htf_mode_label(htf_mode),
+                                minimum_rr,
+                                atr_buffer_multiplier
+                            )
+                        } else {
+                            format!(
+                                "smc-htf{}-rr{}-atr{}",
+                                htf_mode_label(htf_mode),
+                                minimum_rr,
+                                atr_buffer_multiplier
+                            )
+                        };
+                        if max_entry_distance_atr.is_some() {
+                            label.push_str("-dist1");
+                        }
+                        candidates.push(Candidate {
+                            label,
+                            parameters: PlanParameters::Smc(SmcParameters {
+                                higher_timeframe: next_higher_timeframe(timeframe),
+                                htf_mode,
+                                weighted_countertrend_penalty: Decimal::new(2, 1),
+                                atr_period: 14,
+                                atr_buffer_multiplier,
+                                minimum_rr,
+                                max_bars_valid: 10,
+                                allow_any_unfilled_fvg,
+                                max_entry_distance_atr,
+                            }),
+                        });
+                    }
                 }
             }
         }
@@ -5124,10 +5149,14 @@ fn qm_candidates() -> Vec<Candidate> {
             [Decimal::new(2, 1), Decimal::new(35, 2), Decimal::new(5, 1)]
         {
             for atr_buffer_multiplier in [Decimal::new(2, 1), Decimal::new(35, 2)] {
-                for minimum_rr in [Decimal::new(12, 1), Decimal::new(15, 1)] {
+                for (minimum_rr, min_head_shoulder_atr_fraction) in [
+                    (Decimal::new(12, 1), Decimal::new(5, 1)),
+                    (Decimal::new(15, 1), Decimal::new(5, 1)),
+                    (Decimal::new(15, 1), Decimal::new(25, 2)),
+                ] {
                     for max_structure_age_bars in [5, 10] {
                         for max_entry_distance_atr in [Decimal::new(3, 0), Decimal::new(5, 0)] {
-                            let label = format!(
+                            let mut label = format!(
                                 "qm-zone{}-tol{}-buf{}-rr{}-age{}-dist{}",
                                 minimum_zone_ticks,
                                 tolerance_atr_multiplier,
@@ -5136,6 +5165,9 @@ fn qm_candidates() -> Vec<Candidate> {
                                 max_structure_age_bars,
                                 max_entry_distance_atr
                             );
+                            if min_head_shoulder_atr_fraction != Decimal::new(5, 1) {
+                                label.push_str(&format!("-hs{}", min_head_shoulder_atr_fraction));
+                            }
                             candidates.push(Candidate {
                                 label,
                                 parameters: PlanParameters::Quasimodo(QuasimodoParameters {
@@ -5147,7 +5179,7 @@ fn qm_candidates() -> Vec<Candidate> {
                                     max_bars_valid: 10,
                                     max_structure_age_bars,
                                     max_entry_distance_atr,
-                                    min_head_shoulder_atr_fraction: Decimal::new(5, 1),
+                                    min_head_shoulder_atr_fraction,
                                 }),
                             });
                         }

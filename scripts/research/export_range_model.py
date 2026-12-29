@@ -1,4 +1,4 @@
-"""Freeze a vol-v1 HAR_RANGE_SEASONAL fit for display in the app.
+"""Freeze a vol-v1 HAR range fit for display in the app.
 
 Legacy fits require the pair to pass the test on XAUUSD and XAUUSDT. The Exness
 fit uses the single XAUUSD symbol: the same log must show a passing validation
@@ -35,7 +35,9 @@ class NotConfirmed(ValueError):
     """The pair has not passed every test step."""
 
 
-def build_model(log: Path, timeframe: str, ledger: Path) -> dict:
+def build_model(
+    log: Path, timeframe: str, ledger: Path, model_name: str = MODEL
+) -> dict:
     lines: dict[tuple[str, str], dict] = {}
     profile = None
     for text in read_text(log).splitlines():
@@ -47,10 +49,10 @@ def build_model(log: Path, timeframe: str, ledger: Path) -> dict:
             line = json.loads(text.split(",", 1)[1])
             if line["timeframe"] == timeframe:
                 profile = line
-    model = lines.get((MODEL, "train"))
+    model = lines.get((model_name, "train"))
     baseline = lines.get((BASELINE, "train"))
     if not (model and baseline and profile):
-        raise ValueError(f"{log.name} has no {MODEL}/{BASELINE} train fit or profile for {timeframe}")
+        raise ValueError(f"{log.name} has no {model_name}/{BASELINE} train fit or profile for {timeframe}")
     if model["status"] != "OK" or baseline["status"] != "OK":
         raise ValueError("train fit is not OK")
     symbol = model["symbol"]
@@ -68,12 +70,12 @@ def build_model(log: Path, timeframe: str, ledger: Path) -> dict:
             if event.get("event") == "vol-test" and event.get("passed")
         }
         for checked in (screening, symbol):
-            pair = pair_key(timeframe, MODEL, VERSION, symbol=checked)
+            pair = pair_key(timeframe, model_name, VERSION, symbol=checked)
             if pair not in passed:
                 raise NotConfirmed(f"{pair} has no passing vol-test event")
         provenance["passedTests"] = [
-            pair_key(timeframe, MODEL, VERSION, symbol=screening),
-            pair_key(timeframe, MODEL, VERSION, symbol=symbol),
+            pair_key(timeframe, model_name, VERSION, symbol=screening),
+            pair_key(timeframe, model_name, VERSION, symbol=symbol),
         ]
     elif symbol == "XAUUSD":
         # Exness migrated the only research symbol to XAUUSD, so the legacy
@@ -81,11 +83,11 @@ def build_model(log: Path, timeframe: str, ledger: Path) -> dict:
         # validation and test MSE reductions and Diebold-Mariano p values.
         validation = assess(
             lines.get((BASELINE, "validation")),
-            lines.get((MODEL, "validation")),
+            lines.get((model_name, "validation")),
         )
         test = assess(
             lines.get((BASELINE, "test")),
-            lines.get((MODEL, "test")),
+            lines.get((model_name, "test")),
         )
         scored_pairs = {
             event["pair"] for event in events if event.get("event") == "vol-score"
@@ -103,8 +105,8 @@ def build_model(log: Path, timeframe: str, ledger: Path) -> dict:
         provenance.update(
             {
                 "passedTests": [
-                    f"{symbol}:VOL:{MODEL}@{VERSION}|{timeframe}:validation+test",
-                    f"{symbol}:VOL:{MODEL}@{VERSION}|{timeframe}:exness",
+                    f"{symbol}:VOL:{model_name}@{VERSION}|{timeframe}:validation+test",
+                    f"{symbol}:VOL:{model_name}@{VERSION}|{timeframe}:exness",
                 ],
                 "validationReduction": validation["reduction"],
                 "validationP": validation["p"],
@@ -123,7 +125,7 @@ def build_model(log: Path, timeframe: str, ledger: Path) -> dict:
     )
     return {
         "volVersion": VERSION,
-        "model": MODEL,
+        "model": model_name,
         "symbol": symbol,
         "timeframe": timeframe,
         "horizonBars": model["horizonBars"],
@@ -138,11 +140,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("log", type=Path)
     parser.add_argument("--timeframe", required=True)
+    parser.add_argument("--model", default=MODEL)
     parser.add_argument("--ledger", type=Path, default=DEFAULT_LEDGER)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args(argv)
     try:
-        model = build_model(args.log, args.timeframe, args.ledger)
+        model = build_model(args.log, args.timeframe, args.ledger, args.model)
     except ValueError as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1

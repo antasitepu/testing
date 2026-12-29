@@ -55,11 +55,20 @@ class ExportTest(unittest.TestCase):
     def tearDown(self):
         self.directory.cleanup()
 
-    def run_main(self):
+    def run_main(self, *extra):
         output = io.StringIO()
         with redirect_stdout(output), redirect_stderr(output):
             code = export.main(
-                [str(self.log), "--timeframe", "15m", "--ledger", str(self.ledger), "--out", str(self.out)]
+                [
+                    str(self.log),
+                    "--timeframe",
+                    "15m",
+                    "--ledger",
+                    str(self.ledger),
+                    "--out",
+                    str(self.out),
+                    *extra,
+                ]
             )
         return code, output.getvalue()
 
@@ -142,6 +151,61 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("test did not pass", output)
         self.assertFalse(self.out.exists())
+
+    def test_exness_harp_model_can_be_exported_with_explicit_model_flag(self):
+        def exness_case(model, window, mse, daily=None):
+            value = {
+                "volVersion": "vol-v1",
+                "symbol": "XAUUSD",
+                "timeframe": "15m",
+                "model": model,
+                "window": window,
+                "status": "OK",
+                "horizonBars": 24,
+                "coefficients": [1.1, 0.5, 0.3, 0.1, 1.0],
+                "mse": mse,
+                "origins": 100,
+            }
+            if daily is not None:
+                value["dailyLossDiff"] = daily
+            return "VOL_CASE," + json.dumps(value)
+
+        positive_daily = [0.1 + 0.001 * i for i in range(30)]
+        self.log.write_text(
+            "\n".join(
+                [
+                    exness_case("ATR14_CAL", "train", 1.0),
+                    exness_case("HAR_RANGE_HARP_SEASONAL", "train", 0.8),
+                    exness_case("ATR14_CAL", "validation", 1.0, [0.0] * 30),
+                    exness_case(
+                        "HAR_RANGE_HARP_SEASONAL", "validation", 0.7, positive_daily
+                    ),
+                    exness_case("ATR14_CAL", "test", 1.0, [0.0] * 30),
+                    exness_case("HAR_RANGE_HARP_SEASONAL", "test", 0.7, positive_daily),
+                    "VOL_PROFILE,"
+                    + json.dumps(
+                        {
+                            "symbol": "XAUUSD",
+                            "timeframe": "15m",
+                            "volVersion": "vol-v1",
+                            "profile": [1.0] * 96,
+                        }
+                    ),
+                ]
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        self.write_ledger(
+            {"event": "vol-score", "pair": "XAUUSD:VOL:HAR_RANGE_SEASONAL@vol-v1|15m"}
+        )
+        code, output = self.run_main(
+            "--model",
+            "HAR_RANGE_HARP_SEASONAL",
+        )
+        self.assertEqual(code, 0, output)
+        model = json.loads(self.out.read_text(encoding="utf-8"))
+        self.assertEqual(model["model"], "HAR_RANGE_HARP_SEASONAL")
 
 
 if __name__ == "__main__":

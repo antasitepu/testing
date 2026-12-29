@@ -12,8 +12,10 @@ use rust_decimal::prelude::ToPrimitive;
 pub const VOL_VERSION: &str = "vol-v1";
 /// Forecast horizon in bars, the `edge-v1` time stop.
 pub const HORIZON_BARS: usize = 24;
-/// The only model a `RangeModel` may hold: it passed every test step.
+/// The seasonal HAR model that passed the legacy test steps.
 pub const DISPLAY_MODEL: &str = "HAR_RANGE_SEASONAL";
+/// Periodicity-filtered HAR model accepted for display once validated.
+pub const DISPLAY_MODEL_HARP: &str = "HAR_RANGE_HARP_SEASONAL";
 const WEEK_DAYS: usize = 5;
 const MONTH_DAYS: usize = 22;
 const DAY_MS: i64 = 86_400_000;
@@ -112,6 +114,45 @@ pub fn har_features(history: &[Candle], timeframe: Timeframe) -> Option<[f64; 3]
     ])
 }
 
+/// HARP predictors: trailing HAR means of `rtr / P(slot)` using the frozen
+/// periodicity profile.
+pub fn harp_features(
+    history: &[Candle],
+    profile: &[f64],
+    timeframe: Timeframe,
+) -> Option<[f64; 3]> {
+    let lookbacks = Lookbacks::of(timeframe);
+    if history.len() < lookbacks.month + 1 {
+        return None;
+    }
+    let tail = &history[history.len() - lookbacks.month - 1..];
+    let rtr = relative_true_ranges(tail);
+    let adjusted: Vec<Option<f64>> = tail
+        .iter()
+        .enumerate()
+        .map(|(index, candle)| {
+            let factor = profile
+                .get(new_york_slot(candle.open_time, timeframe))
+                .copied()?;
+            (factor > 0.0)
+                .then(|| rtr[index].map(|value| value / factor))
+                .flatten()
+        })
+        .collect();
+    let mean = |bars: usize| -> Option<f64> {
+        adjusted[adjusted.len() - bars..]
+            .iter()
+            .copied()
+            .sum::<Option<f64>>()
+            .map(|sum| sum / bars as f64)
+    };
+    Some([
+        positive_ln(mean(lookbacks.day)?)?,
+        positive_ln(mean(lookbacks.week)?)?,
+        positive_ln(mean(lookbacks.month)?)?,
+    ])
+}
+
 /// A `HAR_RANGE_SEASONAL` fit frozen for display, with the `ATR14_CAL` fit of the
 /// same window for comparison. Built from a research log by
 /// `scripts/research/export_range_model.py`.
@@ -149,8 +190,8 @@ impl RangeModel {
         let checks = [
             (self.vol_version == VOL_VERSION, "volVersion must be vol-v1"),
             (
-                self.model == DISPLAY_MODEL,
-                "model must be HAR_RANGE_SEASONAL",
+                matches!(self.model.as_str(), DISPLAY_MODEL | DISPLAY_MODEL_HARP),
+                "model must be HAR_RANGE_SEASONAL or HAR_RANGE_HARP_SEASONAL",
             ),
             (self.horizon_bars == HORIZON_BARS, "horizonBars must be 24"),
             (self.coefficients.len() == 5, "coefficients need 5 values"),
@@ -193,7 +234,11 @@ impl RangeModel {
         }
         let last = history.last()?;
         let close = last.close.to_f64().filter(|close| *close > 0.0)?;
-        let [ln_rd, ln_rw, ln_rm] = har_features(history, timeframe)?;
+        let [ln_rd, ln_rw, ln_rm] = if self.model == DISPLAY_MODEL_HARP {
+            harp_features(history, &self.profile, timeframe)?
+        } else {
+            har_features(history, timeframe)?
+        };
         let ln_season = seasonal_feature(&self.profile, future_opens, timeframe)?;
         let x_atr = positive_ln(price_ratio(atr, last.close)?)?;
         let linear = |weights: &[f64], values: &[f64]| -> f64 {

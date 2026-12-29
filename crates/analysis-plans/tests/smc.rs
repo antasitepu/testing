@@ -60,6 +60,7 @@ fn profile(release_id: Uuid, mode: HtfFilterMode) -> MaterializedProfile {
             minimum_rr: Decimal::new(15, 1),
             max_bars_valid: 10,
             allow_any_unfilled_fvg: false,
+            max_entry_distance_atr: None,
         }),
         required_timeframes: vec![Timeframe::M5],
         minimum_history_bars: 200,
@@ -887,4 +888,25 @@ fn a_swept_pool_is_not_a_target() {
         fact.value["lifecycle"] = serde_json::json!("SWEPT");
     }
     assert!(signal_for(&snapshot).is_none());
+}
+
+#[test]
+fn max_entry_distance_filters_far_entries() {
+    let release_id = Uuid::now_v7();
+    let mut profile = profile(release_id, HtfFilterMode::Strict);
+    let snapshot = with_market_close(snapshot(false, Direction::Buy), 4120);
+    let state = PlanRuntimeState::neutral(&profile);
+    let baseline = SmcEvaluator
+        .evaluate(&profile, &snapshot, &state, &[])
+        .unwrap();
+    assert!(baseline.signal.is_some());
+
+    let PlanParameters::Smc(parameters) = &mut profile.parameters else {
+        panic!("expected SMC parameters");
+    };
+    parameters.max_entry_distance_atr = Some(Decimal::new(5, 1));
+    let filtered = SmcEvaluator
+        .evaluate(&profile, &snapshot, &state, &[])
+        .unwrap();
+    assert!(filtered.signal.is_none());
 }
