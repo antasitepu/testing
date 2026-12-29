@@ -34,6 +34,9 @@ on:
           - BID
           - ASK
         default: BID
+      shard_count:
+        description: Number of candidate shards for grid jobs (1 keeps one job)
+        default: "1"
 
 permissions:
   contents: read
@@ -48,6 +51,7 @@ jobs:
     outputs:
       plans: ${{ steps.validate.outputs.plans }}
       timeframes: ${{ steps.validate.outputs.timeframes }}
+      shards: ${{ steps.validate.outputs.shards }}
     steps:
       - id: validate
         env:
@@ -56,11 +60,14 @@ jobs:
           TIMEFRAMES: ${{ inputs.timeframes }}
           MAX_BARS: ${{ inputs.max_bars }}
           SPREAD_PRICE: ${{ inputs.spread_price }}
+          SHARD_COUNT: ${{ inputs.shard_count }}
           RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
         run: |
           [[ "$RESULTS_AGE_RECIPIENT" == age1* ]] || { echo "RESULTS_AGE_RECIPIENT is not set"; exit 1; }
           [[ "$MAX_BARS" =~ ^[0-9]+$ ]] || { echo "max_bars must be an integer"; exit 1; }
           [[ "$SPREAD_PRICE" =~ ^[0-9]+([.][0-9]+)?$ ]] || { echo "spread_price must be a non-negative decimal"; exit 1; }
+          [[ "$SHARD_COUNT" =~ ^[0-9]+$ ]] || { echo "shard_count must be an integer"; exit 1; }
+          (( SHARD_COUNT >= 1 && SHARD_COUNT <= 16 )) || { echo "shard_count must be between 1 and 16"; exit 1; }
           case "$SUITE" in
             staged | grid | walk-forward) ;;
             *) echo "unknown suite: $SUITE"; exit 1 ;;
@@ -86,6 +93,7 @@ jobs:
           done
           echo "plans=$(printf '%s\n' "${plans[@]}" | jq -Rnc '[inputs]')" >>"$GITHUB_OUTPUT"
           echo "timeframes=$(printf '%s\n' "${timeframes[@]}" | jq -Rnc '[inputs]')" >>"$GITHUB_OUTPUT"
+          echo "shards=$(jq -nc --argjson count "$SHARD_COUNT" '[range(0; $count)]')" >>"$GITHUB_OUTPUT"
 
   staged:
     needs: plan
@@ -212,6 +220,7 @@ jobs:
       matrix:
         timeframe: ${{ fromJSON(needs.plan.outputs.timeframes) }}
         plan: ${{ fromJSON(needs.plan.outputs.plans) }}
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     services:
       postgres:
         image: postgres:16
@@ -235,6 +244,10 @@ jobs:
       GOLD_TUNING_MAX_BARS: ${{ inputs.max_bars }}
       GOLD_TUNING_SPREAD_PRICE: ${{ inputs.spread_price }}
       GOLD_TUNING_CANDLE_REFERENCE: ${{ inputs.candle_reference }}
+      GOLD_TUNING_SHARD_INDEX: ${{ matrix.shard }}
+      GOLD_TUNING_SHARD_COUNT: ${{ inputs.shard_count }}
+      GOLD_TUNING_OUTPUT_DIR: test-results/session-clean-tuning/shard-${{ matrix.shard }}
+      GOLD_TUNING_VALIDATION_DIR: test-results/session-clean-validation/shard-${{ matrix.shard }}
       TIMEFRAME: ${{ matrix.timeframe }}
       PLAN: ${{ matrix.plan }}
     steps:
@@ -290,7 +303,9 @@ jobs:
         run: bash scripts/run-session-clean-tuning.sh
 
       - name: Grid validation
-        run: bash scripts/run-session-clean-validation.sh
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: GOLD_TUNING_GRID_DIR="test-results/session-clean-tuning/shard-$SHARD" bash scripts/run-session-clean-validation.sh
 
       - name: Encrypt results
         if: always()
@@ -298,14 +313,17 @@ jobs:
           RESULTS_AGE_RECIPIENT: ${{ vars.RESULTS_AGE_RECIPIENT }}
           DATASET_TAG: ${{ inputs.dataset_tag }}
           MAX_BARS: ${{ inputs.max_bars }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ inputs.shard_count }}
         run: |
-          name="grid-$TIMEFRAME-$PLAN"
+          name="grid-$TIMEFRAME-$PLAN-shard$SHARD"
           [[ -d test-results/session-clean-tuning || -d test-results/session-clean-validation ]] || exit 0
           command -v age >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq age; }
           jq -n --arg suite grid --arg timeframe "$TIMEFRAME" --arg plan "$PLAN" \
             --arg dataset "$DATASET_TAG" --arg maxBars "$MAX_BARS" --arg symbol XAUUSD \
             --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" \
-            '{suite: $suite, timeframe: $timeframe, plan: $plan, datasetTag: $dataset, maxBars: $maxBars, symbol: $symbol, publicCommit: $commit, runId: $run}' \
+            --arg shard "$SHARD" --arg shardCount "$SHARD_COUNT" \
+            '{suite: $suite, timeframe: $timeframe, plan: $plan, datasetTag: $dataset, maxBars: $maxBars, symbol: $symbol, publicCommit: $commit, runId: $run, shard: $shard, shardCount: $shardCount}' \
             >"run-info-$name.json"
           tar -cf "results-$name.tar" test-results/session-clean-tuning test-results/session-clean-validation "run-info-$name.json"
           age -r "$RESULTS_AGE_RECIPIENT" -o "results-$name.tar.age" "results-$name.tar"
@@ -314,7 +332,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: results-grid-${{ matrix.timeframe }}-${{ matrix.plan }}
+          name: results-grid-${{ matrix.timeframe }}-${{ matrix.plan }}-shard${{ matrix.shard }}
           path: results-*.tar.age
           if-no-files-found: ignore
           retention-days: 3

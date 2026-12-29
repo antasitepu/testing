@@ -39,16 +39,23 @@ pub enum VolModel {
     Atr14Cal,
     HarRange,
     HarRangeSeasonal,
+    HarRangeHarpSeasonal,
 }
 
 impl VolModel {
-    pub const ALL: [Self; 3] = [Self::Atr14Cal, Self::HarRange, Self::HarRangeSeasonal];
+    pub const ALL: [Self; 4] = [
+        Self::Atr14Cal,
+        Self::HarRange,
+        Self::HarRangeSeasonal,
+        Self::HarRangeHarpSeasonal,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Atr14Cal => "ATR14_CAL",
             Self::HarRange => "HAR_RANGE",
             Self::HarRangeSeasonal => "HAR_RANGE_SEASONAL",
+            Self::HarRangeHarpSeasonal => "HAR_RANGE_HARP_SEASONAL",
         }
     }
 
@@ -68,6 +75,13 @@ impl VolModel {
                 origin.ln_rm,
                 origin.ln_season,
             ],
+            Self::HarRangeHarpSeasonal => vec![
+                1.0,
+                origin.ln_rd_harp,
+                origin.ln_rw_harp,
+                origin.ln_rm_harp,
+                origin.ln_season,
+            ],
         }
     }
 }
@@ -85,6 +99,10 @@ pub struct Origin {
     pub ln_rd: f64,
     pub ln_rw: f64,
     pub ln_rm: f64,
+    /// Periodicity-filtered HAR predictors from `rtr / P(slot)`.
+    pub ln_rd_harp: f64,
+    pub ln_rw_harp: f64,
+    pub ln_rm_harp: f64,
     /// New York slot of bar `index`.
     pub slot: usize,
     /// `rtr_index / RM`, this origin's contribution to the profile.
@@ -177,6 +195,9 @@ pub fn collect_origins(
                 ln_rd: positive_ln(trailing_mean(index, lookbacks.day)?)?,
                 ln_rw: positive_ln(trailing_mean(index, lookbacks.week)?)?,
                 ln_rm: positive_ln(rm)?,
+                ln_rd_harp: 0.0,
+                ln_rw_harp: 0.0,
+                ln_rm_harp: 0.0,
                 slot: new_york_slot(candles[index].open_time, timeframe),
                 profile_ratio: rtr[index]? / rm,
                 ln_season: 0.0,
@@ -234,6 +255,29 @@ pub fn apply_profile(
     profile: &[f64],
     timeframe: Timeframe,
 ) {
+    let lookbacks = Lookbacks::of(timeframe);
+    let rtr = relative_true_ranges(candles);
+    let mut adjusted_sums = vec![0.0; candles.len() + 1];
+    let mut adjusted_missing = vec![0_usize; candles.len() + 1];
+    for (index, candle) in candles.iter().enumerate() {
+        let slot = new_york_slot(candle.open_time, timeframe);
+        let value = profile
+            .get(slot)
+            .copied()
+            .filter(|value| *value > 0.0)
+            .and_then(|value| rtr[index].map(|range| range / value));
+        adjusted_sums[index + 1] = adjusted_sums[index] + value.unwrap_or(0.0);
+        adjusted_missing[index + 1] = adjusted_missing[index] + usize::from(value.is_none());
+    }
+    let adjusted_ln = |origin: &Origin, bars: usize, fallback: f64| -> f64 {
+        origin
+            .index
+            .checked_sub(bars)
+            .filter(|start| adjusted_missing[origin.index] == adjusted_missing[*start])
+            .map(|start| (adjusted_sums[origin.index] - adjusted_sums[start]) / bars as f64)
+            .and_then(positive_ln)
+            .unwrap_or(fallback)
+    };
     let mut kept = Vec::with_capacity(origins.origins.len());
     for mut origin in origins.origins.drain(..) {
         let opens: Vec<i64> = candles[origin.index..origin.index + HORIZON_BARS]
@@ -243,6 +287,9 @@ pub fn apply_profile(
         match seasonal_feature(profile, &opens, timeframe) {
             Some(ln_season) => {
                 origin.ln_season = ln_season;
+                origin.ln_rd_harp = adjusted_ln(&origin, lookbacks.day, origin.ln_rd);
+                origin.ln_rw_harp = adjusted_ln(&origin, lookbacks.week, origin.ln_rw);
+                origin.ln_rm_harp = adjusted_ln(&origin, lookbacks.month, origin.ln_rm);
                 kept.push(origin);
             }
             None => origins.skipped[window_slot(origin.window)] += 1,

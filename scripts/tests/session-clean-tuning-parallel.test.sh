@@ -34,6 +34,15 @@ run_mean_profile 15m
 [[ "$(cat "$output_dir/mean-15m.log")" == $'RUN cand-a\nRUN cand-b\nRUN cand-c' ]]
 grep -q '^DONE,mean,15m,' "$output_dir/mean-15m.status"
 
+output_dir="$fixture/out-shard"
+mkdir -p "$output_dir"
+export GOLD_TUNING_SHARD_INDEX=1
+export GOLD_TUNING_SHARD_COUNT=2
+run_mean_profile 5m
+unset GOLD_TUNING_SHARD_INDEX GOLD_TUNING_SHARD_COUNT
+[[ -f "$output_dir/mean-5m.done" ]]
+[[ "$(cat "$output_dir/mean-5m.log")" == "RUN cand-b" ]]
+
 output_dir="$fixture/out-failed"
 mkdir -p "$output_dir"
 export FAKE_CARGO_EXIT=7

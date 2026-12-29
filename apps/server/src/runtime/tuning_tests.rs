@@ -1685,6 +1685,47 @@ fn ict_smc_grid_includes_relaxed_sampling_candidates() {
         parameters.htf_mode == HtfFilterMode::Off
             && parameters.minimum_rr == Decimal::new(1, 0)
             && parameters.atr_buffer_multiplier == Decimal::new(1, 1)
+            && !parameters.allow_any_unfilled_fvg
+    }));
+    assert!(smc.iter().any(|candidate| {
+        let PlanParameters::Smc(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.allow_any_unfilled_fvg
+    }));
+    assert!(ict.iter().any(|candidate| {
+        let PlanParameters::Ict(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.fvg_selection == IctFvgSelection::AnyUnfilled
+    }));
+}
+
+#[test]
+fn grid_sharding_partitions_candidates_without_loss() {
+    let candidates = ict_candidates(Timeframe::M1);
+    let expected: std::collections::BTreeSet<String> = candidates
+        .iter()
+        .map(|candidate| candidate.label.clone())
+        .collect();
+    let sharded: std::collections::BTreeSet<String> = (0..3)
+        .flat_map(|index| filter_candidates_shard(candidates.clone(), index, 3))
+        .map(|candidate| candidate.label)
+        .collect();
+    assert_eq!(sharded, expected);
+    assert_eq!(
+        filter_candidates_shard(candidates, 0, 1).len(),
+        expected.len()
+    );
+}
+
+#[test]
+fn qm_grid_includes_lower_minimum_rr_candidates() {
+    assert!(qm_candidates().iter().any(|candidate| {
+        let PlanParameters::Quasimodo(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.minimum_rr == Decimal::new(12, 1)
     }));
 }
 
@@ -1913,6 +1954,7 @@ async fn print_ict_smc_grid_from_database() {
                 PlanKind::Smc => smc_candidates(timeframe),
                 _ => unreachable!(),
             };
+            let candidates = shard_tuning_candidates(candidates);
             for candidate in candidates {
                 if !filter.includes_candidate(&candidate.label) {
                     continue;
@@ -2737,6 +2779,7 @@ async fn print_rsi_qm_grid_from_database() {
             PlanKind::Quasimodo => qm_candidates(),
             _ => unreachable!(),
         };
+        let candidates = shard_tuning_candidates(candidates);
         let mut results = Vec::new();
         for candidate in candidates {
             if !filter.includes_candidate(&candidate.label) {
@@ -2965,6 +3008,7 @@ async fn print_trend_mean_grid_from_database() {
                 | PlanKind::VolatilitySqueeze => candidates.clone(),
                 _ => unreachable!(),
             };
+            let candidates = shard_tuning_candidates(candidates);
             for candidate in candidates {
                 if !filter.includes_candidate(&candidate.label) {
                     continue;
@@ -4513,6 +4557,39 @@ fn tuning_filter_from_env() -> TuningFilter {
     )
 }
 
+fn shard_tuning_candidates(candidates: Vec<Candidate>) -> Vec<Candidate> {
+    if std::env::var_os("GOLD_TUNING_CANDIDATE").is_some() {
+        return candidates;
+    }
+    let count = std::env::var("GOLD_TUNING_SHARD_COUNT")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(1);
+    let index = std::env::var("GOLD_TUNING_SHARD_INDEX")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+        .unwrap_or(0);
+    filter_candidates_shard(candidates, index, count)
+}
+
+fn filter_candidates_shard(
+    candidates: Vec<Candidate>,
+    index: usize,
+    count: usize,
+) -> Vec<Candidate> {
+    if count <= 1 {
+        return candidates;
+    }
+    assert!(index < count, "shard index must be less than shard count");
+    candidates
+        .into_iter()
+        .enumerate()
+        .filter(|(position, _)| position % count == index)
+        .map(|(_, candidate)| candidate)
+        .collect()
+}
+
 fn selected_tuning_candidate(
     plan: PlanKind,
     timeframe: Timeframe,
@@ -4759,6 +4836,7 @@ fn ict_candidates(timeframe: Timeframe) -> Vec<Candidate> {
     for fvg_selection in [
         IctFvgSelection::RelatedDisplacement,
         IctFvgSelection::NearestAfterDisplacement,
+        IctFvgSelection::AnyUnfilled,
     ] {
         for sweep_bias_mode in [IctSweepBiasMode::SameBias, IctSweepBiasMode::OppositeBias] {
             for minimum_rr in [
@@ -4810,6 +4888,7 @@ fn ict_fvg_label(selection: IctFvgSelection) -> &'static str {
     match selection {
         IctFvgSelection::RelatedDisplacement => "related",
         IctFvgSelection::NearestAfterDisplacement => "nearest",
+        IctFvgSelection::AnyUnfilled => "any",
     }
 }
 
@@ -4831,25 +4910,36 @@ fn smc_candidates(timeframe: Timeframe) -> Vec<Candidate> {
     for htf_mode in modes {
         for minimum_rr in [Decimal::new(15, 1), Decimal::new(12, 1), Decimal::new(1, 0)] {
             for atr_buffer_multiplier in [Decimal::new(2, 1), Decimal::new(1, 1)] {
-                let label = format!(
-                    "smc-htf{}-rr{}-atr{}",
-                    htf_mode_label(htf_mode),
-                    minimum_rr,
-                    atr_buffer_multiplier
-                );
-                candidates.push(Candidate {
-                    label,
-                    parameters: PlanParameters::Smc(SmcParameters {
-                        higher_timeframe: next_higher_timeframe(timeframe),
-                        htf_mode,
-                        weighted_countertrend_penalty: Decimal::new(2, 1),
-                        atr_period: 14,
-                        atr_buffer_multiplier,
-                        minimum_rr,
-                        max_bars_valid: 10,
-                        allow_any_unfilled_fvg: false,
-                    }),
-                });
+                for allow_any_unfilled_fvg in [false, true] {
+                    let label = if allow_any_unfilled_fvg {
+                        format!(
+                            "smc-htf{}-rr{}-atr{}-anyfvg",
+                            htf_mode_label(htf_mode),
+                            minimum_rr,
+                            atr_buffer_multiplier
+                        )
+                    } else {
+                        format!(
+                            "smc-htf{}-rr{}-atr{}",
+                            htf_mode_label(htf_mode),
+                            minimum_rr,
+                            atr_buffer_multiplier
+                        )
+                    };
+                    candidates.push(Candidate {
+                        label,
+                        parameters: PlanParameters::Smc(SmcParameters {
+                            higher_timeframe: next_higher_timeframe(timeframe),
+                            htf_mode,
+                            weighted_countertrend_penalty: Decimal::new(2, 1),
+                            atr_period: 14,
+                            atr_buffer_multiplier,
+                            minimum_rr,
+                            max_bars_valid: 10,
+                            allow_any_unfilled_fvg,
+                        }),
+                    });
+                }
             }
         }
     }
@@ -5034,7 +5124,7 @@ fn qm_candidates() -> Vec<Candidate> {
             [Decimal::new(2, 1), Decimal::new(35, 2), Decimal::new(5, 1)]
         {
             for atr_buffer_multiplier in [Decimal::new(2, 1), Decimal::new(35, 2)] {
-                for minimum_rr in [Decimal::new(15, 1)] {
+                for minimum_rr in [Decimal::new(12, 1), Decimal::new(15, 1)] {
                     for max_structure_age_bars in [5, 10] {
                         for max_entry_distance_atr in [Decimal::new(3, 0), Decimal::new(5, 0)] {
                             let label = format!(

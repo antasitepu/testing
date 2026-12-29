@@ -405,6 +405,44 @@ fn nearest_fvg_selection_accepts_unfilled_gap_after_displacement() {
 }
 
 #[test]
+fn any_unfilled_fvg_selection_accepts_gap_before_displacement() {
+    let release_id = Uuid::now_v7();
+    let mut profile = profile(release_id);
+    let PlanParameters::Ict(parameters) = &mut profile.parameters else {
+        panic!("expected ICT parameters");
+    };
+    parameters.fvg_selection = analysis_domain::IctFvgSelection::AnyUnfilled;
+    parameters.minimum_rr = Decimal::new(8, 1);
+    parameters.atr_buffer_multiplier = Decimal::new(1, 1);
+    let state = PlanRuntimeState::neutral(&profile);
+    let mut snapshot = snapshot(true, 4_200, 59_999);
+    for fact in &mut snapshot.target.facts {
+        if fact.id.kind == FactKind::FairValueGap {
+            fact.id.confirmed_at = 15_000;
+            let mut value: FairValueGap = serde_json::from_value(fact.value.clone()).unwrap();
+            value.id.confirmed_at = 15_000;
+            fact.value = serde_json::to_value(value).unwrap();
+        }
+    }
+    let evaluation = IctEvaluator
+        .evaluate(&profile, &snapshot, &state, &[])
+        .unwrap();
+    let signal = evaluation.signal.unwrap();
+    assert_eq!(signal.direction, Direction::Buy);
+    assert_eq!(signal.entry_zone.unwrap().low, Decimal::new(4_100, 0));
+    assert_eq!(signal.primary_target, Decimal::new(4_200, 0));
+
+    let PlanParameters::Ict(parameters) = &mut profile.parameters else {
+        panic!("expected ICT parameters");
+    };
+    parameters.fvg_selection = analysis_domain::IctFvgSelection::NearestAfterDisplacement;
+    let rejected = IctEvaluator
+        .evaluate(&profile, &snapshot, &state, &[])
+        .unwrap();
+    assert!(rejected.signal.is_none());
+}
+
+#[test]
 fn top_timeframe_without_htf_uses_target_structure_as_bias() {
     let release_id = Uuid::now_v7();
     let mut profile = profile(release_id);

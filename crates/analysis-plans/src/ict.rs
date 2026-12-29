@@ -211,6 +211,7 @@ fn find_setup(
                     IctFvgSelection::NearestAfterDisplacement => {
                         fact.id.confirmed_at >= displacement.id.confirmed_at
                     }
+                    IctFvgSelection::AnyUnfilled => true,
                 }
         })
         .min_by_key(|fact| fact.id.confirmed_at)

@@ -80,6 +80,7 @@ pub enum IctFvgSelection {
     #[default]
     RelatedDisplacement,
     NearestAfterDisplacement,
+    AnyUnfilled,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]

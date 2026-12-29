@@ -28,6 +28,22 @@ setup_environment() {
     fi
 }
 
+mean_shard_index() {
+    local value="${GOLD_TUNING_SHARD_INDEX:-0}"
+    if [[ ! "$value" =~ ^[0-9]+$ ]]; then
+        value=0
+    fi
+    printf '%s\n' "$value"
+}
+
+mean_shard_count() {
+    local value="${GOLD_TUNING_SHARD_COUNT:-1}"
+    if [[ ! "$value" =~ ^[0-9]+$ ]] || (( value < 1 )); then
+        value=1
+    fi
+    printf '%s\n' "$value"
+}
+
 mean_worker_count() {
     local workers="${GOLD_TUNING_MEAN_WORKERS:-4}"
     if [[ ! "$workers" =~ ^[0-9]+$ ]] || (( workers < 1 )); then
@@ -102,16 +118,25 @@ run_mean_profile() {
     local candidate_dir="$output_dir/.candidates/$profile"
     local candidate_count=72
     local candidate_index=0
-    local candidate workers running
+    local candidate workers running shard_index shard_count
     local failed=0 failed_code=0 failed_index=0 failed_candidate=""
 
     [[ -f "$done_file" ]] && return 0
     mkdir -p "$candidate_dir"
     : > "$temporary_log"
     workers="$(mean_worker_count)"
+    shard_index="$(mean_shard_index)"
+    shard_count="$(mean_shard_count)"
+    if (( shard_index >= shard_count )); then
+        echo "mean shard index must be less than shard count" >&2
+        return 1
+    fi
 
     while IFS= read -r candidate; do
         candidate_index=$((candidate_index + 1))
+        if (( (candidate_index - 1) % shard_count != shard_index )); then
+            continue
+        fi
         local candidate_done="$candidate_dir/${candidate}.done"
         if [[ -f "$candidate_done" ]]; then
             continue
@@ -131,6 +156,9 @@ run_mean_profile() {
     candidate_index=0
     while IFS= read -r candidate; do
         candidate_index=$((candidate_index + 1))
+        if (( (candidate_index - 1) % shard_count != shard_index )); then
+            continue
+        fi
         local candidate_log="$candidate_dir/${candidate}.log"
         local candidate_done="$candidate_dir/${candidate}.done"
         local candidate_exit="$candidate_dir/${candidate}.exit"

@@ -105,6 +105,9 @@ fn profile_origin(window: ResearchWindow, slot: usize, ratio: f64) -> Origin {
         ln_rd: 0.0,
         ln_rw: 0.0,
         ln_rm: 0.0,
+        ln_rd_harp: 0.0,
+        ln_rw_harp: 0.0,
+        ln_rm_harp: 0.0,
         slot,
         profile_ratio: ratio,
         ln_season: 0.0,
@@ -265,7 +268,7 @@ fn evaluate_fits_on_train_and_scores_every_window() {
     let report = evaluate(&candles, &atr, &ready, &windows, Timeframe::H1).unwrap();
 
     assert_eq!(report.profile.len(), 24);
-    assert_eq!(report.lines.len(), 9);
+    assert_eq!(report.lines.len(), 12);
     let origins = collect_origins(&candles, &atr, &ready, &windows, Timeframe::H1).unwrap();
     for line in &report.lines {
         assert_eq!(line.status, "OK", "{line:?}");
@@ -279,7 +282,8 @@ fn evaluate_fits_on_train_and_scores_every_window() {
         let expected_columns = match line.model {
             "ATR14_CAL" => 2,
             "HAR_RANGE" => 4,
-            _ => 5,
+            "HAR_RANGE_SEASONAL" | "HAR_RANGE_HARP_SEASONAL" => 5,
+            other => panic!("unexpected model {other}"),
         };
         assert_eq!(line.coefficients.len(), expected_columns);
         if line.role == "baseline" {
@@ -325,6 +329,12 @@ fn live_features_match_the_research_origins_exactly() {
         collect_origins(&candles, &atr, &vec![true; count], &windows, Timeframe::H1).unwrap();
     let profile = seasonal_profile(&origins.origins, 24);
     apply_profile(&candles, &mut origins, &profile, Timeframe::H1);
+    assert!(
+        origins
+            .origins
+            .iter()
+            .any(|origin| (origin.ln_rd_harp - origin.ln_rd).abs() > 1e-12)
+    );
     let model = display_model(profile.clone());
     assert_eq!(model.validated_timeframe(), Ok(Timeframe::H1));
 
@@ -645,6 +655,9 @@ fn event_terms_cover_the_whole_horizon_and_no_more() {
         ln_rd: 0.0,
         ln_rw: 0.0,
         ln_rm: 0.0,
+        ln_rd_harp: 0.0,
+        ln_rw_harp: 0.0,
+        ln_rm_harp: 0.0,
         slot: 0,
         profile_ratio: 0.0,
         ln_season: 0.0,
