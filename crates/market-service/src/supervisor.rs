@@ -220,16 +220,16 @@ impl StreamSupervisor {
 fn fully_resolved(reports: &[(Timeframe, ReconciliationReport)]) -> bool {
     reports
         .iter()
-        .all(|(_, report)| report.unresolved.is_empty())
+        .all(|(_, report)| report.unresolved_recent.is_empty())
 }
 
 fn log_unresolved(symbol: &Symbol, reports: &[(Timeframe, ReconciliationReport)]) {
     for (timeframe, report) in reports {
-        if !report.unresolved.is_empty() {
+        if !report.unresolved_recent.is_empty() {
             tracing::warn!(
                 symbol = %symbol,
                 timeframe = timeframe.as_str(),
-                unresolved = report.unresolved.len(),
+                unresolved = report.unresolved_recent.len(),
                 "reconciliation left unresolved candles; status stays degraded"
             );
         }

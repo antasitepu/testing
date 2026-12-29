@@ -47,6 +47,7 @@ pub fn expected_open_times(
 /// (at least the 200-bar window the analysis gap gate inspects), so a repair that failed
 /// once is retried instead of being left behind forever.
 const RECONCILE_LOOKBACK_BARS: i64 = 200;
+const RECENT_GAP_LOOKBACK_BARS: i64 = 200;
 
 fn reconcile_start(timeframe: Timeframe, oldest: i64, latest: i64) -> i64 {
     // Keep one full day of minute bars recoverable after an extended feed interruption.
@@ -75,6 +76,7 @@ pub struct ReconciliationReport {
     pub already_present: usize,
     pub repaired: usize,
     pub unresolved: Vec<i64>,
+    pub unresolved_recent: Vec<i64>,
 }
 
 impl GapReconciler {
@@ -128,6 +130,7 @@ impl GapReconciler {
                 already_present: initial_present.len(),
                 repaired: 0,
                 unresolved: Vec::new(),
+                unresolved_recent: Vec::new(),
             });
         }
 
@@ -188,7 +191,8 @@ impl GapReconciler {
             .filter(|open_time| !final_present.contains(open_time))
             .collect();
         let repaired = final_present.difference(&initial_present).count();
-        if unresolved.is_empty()
+        let unresolved_recent = recent_unresolved(&unresolved, timeframe, end);
+        if unresolved_recent.is_empty()
             && matches!(prior_status, LiveStatus::Ready | LiveStatus::MarketClosed)
         {
             self.hub.set_status(&market.symbol, prior_status).await;
@@ -198,6 +202,7 @@ impl GapReconciler {
             already_present: initial_present.len(),
             repaired,
             unresolved,
+            unresolved_recent,
         })
     }
 
@@ -228,6 +233,18 @@ impl GapReconciler {
     }
 }
 
+fn recent_unresolved(unresolved: &[i64], timeframe: Timeframe, end: i64) -> Vec<i64> {
+    let lookback = timeframe
+        .duration_ms()
+        .saturating_mul(RECENT_GAP_LOOKBACK_BARS);
+    let start = end.saturating_sub(lookback);
+    unresolved
+        .iter()
+        .copied()
+        .filter(|open_time| *open_time >= start)
+        .collect()
+}
+
 fn contiguous_ranges(missing: &[i64], duration: i64, maximum: usize) -> Vec<Vec<i64>> {
     let mut ranges: Vec<Vec<i64>> = Vec::new();
     for open_time in missing {
@@ -249,7 +266,7 @@ fn contiguous_ranges(missing: &[i64], duration: i64, maximum: usize) -> Vec<Vec<
 
 #[cfg(test)]
 mod tests {
-    use super::reconcile_start;
+    use super::{recent_unresolved, reconcile_start};
     use market_domain::Timeframe;
 
     #[test]
@@ -262,6 +279,17 @@ mod tests {
         assert_eq!(
             reconcile_start(Timeframe::M1, 50 * minute, 100 * minute),
             50 * minute
+        );
+    }
+
+    #[test]
+    fn recent_unresolved_ignores_gaps_outside_the_200_bar_window() {
+        let minute = Timeframe::M1.duration_ms();
+        let end = 1_000 * minute;
+        let unresolved = [500 * minute, 801 * minute, 999 * minute];
+        assert_eq!(
+            recent_unresolved(&unresolved, Timeframe::M1, end),
+            vec![801 * minute, 999 * minute]
         );
     }
 }
