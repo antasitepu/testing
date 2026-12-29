@@ -975,3 +975,32 @@ body,
   z-index: 4;
   opacity: 0.65;
 }
+
+.chart-areas-menu {
+  position: fixed;
+  z-index: 23;
+  top: max(52px, calc(env(safe-area-inset-top) + 52px));
+  right: max(92px, calc(env(safe-area-inset-right) + 92px));
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 220px;
+  padding: 6px;
+  border: 1px solid rgb(148 163 184 / 18%);
+  border-radius: 7px;
+  background: rgb(11 13 16 / 92%);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 24%);
+  backdrop-filter: blur(10px);
+}
+
+.chart-areas-menu[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .chart-areas-menu {
+    top: calc(var(--toolbar-top, 54px) + 40px);
+    left: max(6px, env(safe-area-inset-left));
+    right: auto;
+  }
+}

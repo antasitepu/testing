@@ -95,6 +95,8 @@ const candleCountdownOutput = document.createElement("output");
 const supportResistanceButton = document.createElement("button");
 const supportResistanceHtfButton = document.createElement("button");
 const bollingerButton = document.createElement("button");
+const chartAreasButton = document.createElement("button");
+const chartAreasPanel = document.createElement("div");
 const chartAreaFvgButton = document.createElement("button");
 const chartAreaLiquidityButton = document.createElement("button");
 const chartAreaStructureButton = document.createElement("button");
@@ -233,6 +235,28 @@ configureChartAreaButton(
   "DIV",
   "RSI regular divergence"
 );
+chartAreasButton.type = "button";
+chartAreasButton.id = "chart-areas-toggle";
+chartAreasButton.className = "chart-toggle";
+chartAreasButton.title = "Chart areas";
+chartAreasButton.textContent = "Areas";
+chartAreasButton.setAttribute("aria-expanded", "false");
+chartAreasPanel.id = "chart-areas-menu";
+chartAreasPanel.className = "chart-areas-menu";
+chartAreasPanel.hidden = true;
+chartAreasPanel.setAttribute("aria-label", "Chart areas");
+chartAreasPanel.append(
+  chartAreaFvgButton,
+  chartAreaLiquidityButton,
+  chartAreaStructureButton,
+  chartAreaSessionRangeButton,
+  chartAreaDivergenceButton
+);
+chartAreasButton.addEventListener("click", () => {
+  chartAreasPanel.hidden = !chartAreasPanel.hidden;
+  chartAreasButton.setAttribute("aria-expanded", String(!chartAreasPanel.hidden));
+  chartAreasButton.dataset.active = String(!chartAreasPanel.hidden);
+});
 chartCardsButton.type = "button";
 chartCardsButton.id = "chart-cards-toggle";
 chartCardsButton.className = "chart-toggle";
@@ -241,11 +265,7 @@ drawerControls.append(
   supportResistanceButton,
   supportResistanceHtfButton,
   bollingerButton,
-  chartAreaFvgButton,
-  chartAreaLiquidityButton,
-  chartAreaStructureButton,
-  chartAreaSessionRangeButton,
-  chartAreaDivergenceButton,
+  chartAreasButton,
   chartCardsButton
 );
 plansButton.type = "button";
@@ -288,7 +308,7 @@ chartAreas = new ChartAreasController({
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
   onChange: renderMonitoringUi
 });
-document.querySelector("#app").append(drawerControls, toastRegion, overlayStatusRegion, plansPanel, historyPanel);
+document.querySelector("#app").append(drawerControls, chartAreasPanel, toastRegion, overlayStatusRegion, plansPanel, historyPanel);
 document.querySelector("#app").append(chartLeftStack);
 
 const timeframeOverlayCard = new TimeframeOverlayCard(timeframeOverlayRoot, {

@@ -179,7 +179,7 @@ impl RangeForecaster {
         }
         let timeframe = model
             .validated_timeframe()
-            .map_err(|reason| ServiceError::InvalidData(reason))?;
+            .map_err(ServiceError::InvalidData)?;
         let Some(market) = markets.load_market(symbol).await? else {
             return Ok(RangeForecastDto::unavailable(symbol, "unknown market"));
         };
