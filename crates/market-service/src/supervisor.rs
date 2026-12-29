@@ -15,6 +15,8 @@ use std::{
 };
 use tokio::sync::watch;
 
+const RECONCILE_RETRY_INTERVAL: Duration = Duration::from_secs(15);
+
 pub struct StreamSupervisor {
     websocket: Arc<dyn MarketStreamSource>,
     candles: Arc<dyn CandleStore>,
@@ -65,12 +67,22 @@ impl StreamSupervisor {
                 }
             };
             self.reconcile_connected(&symbol, &mut restore_status).await;
+            let mut reconcile_retry = tokio::time::interval(RECONCILE_RETRY_INTERVAL);
+            reconcile_retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            reconcile_retry.tick().await;
 
             loop {
                 tokio::select! {
                     changed = shutdown.changed() => {
                         if changed.is_err() || *shutdown.borrow() {
                             return Ok(());
+                        }
+                    }
+                    _ = reconcile_retry.tick() => {
+                        if self.hub.snapshot(&symbol, Timeframe::M1).await.status
+                            == LiveStatus::Degraded
+                        {
+                            self.reconcile_connected(&symbol, &mut restore_status).await;
                         }
                     }
                     item = stream.next() => {

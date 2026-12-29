@@ -131,10 +131,15 @@ impl CandleStore for FakeCandles {
         &self,
         _symbol: &Symbol,
         _timeframe: Timeframe,
-        _start: i64,
-        _end: i64,
+        start: i64,
+        end: i64,
     ) -> Result<Vec<i64>, ServiceError> {
-        Ok(Vec::new())
+        let persisted = self.persisted.lock().unwrap();
+        Ok(persisted
+            .iter()
+            .map(|(open_time, _)| *open_time)
+            .filter(|open_time| *open_time >= start && *open_time <= end)
+            .collect())
     }
 }
 
@@ -203,6 +208,64 @@ impl MarketSource for FakeRest {
             return Ok(vec![m1_candle(REPAIRABLE_OPEN_TIME)]);
         }
         Ok(Vec::new())
+    }
+
+    async fn aggregate_trades_from(
+        &self,
+        _symbol: &Symbol,
+        _from_id: i64,
+        _limit: u16,
+    ) -> Result<Vec<AggregateTrade>, ServiceError> {
+        Ok(Vec::new())
+    }
+
+    async fn trading_schedule(
+        &self,
+        _session_market: &str,
+    ) -> Result<Vec<MarketSession>, ServiceError> {
+        Ok(Vec::new())
+    }
+}
+
+struct FlakyRest {
+    kline_calls: AtomicUsize,
+}
+
+#[async_trait]
+impl MarketSource for FlakyRest {
+    async fn server_time(&self) -> Result<i64, ServiceError> {
+        Ok(240_000)
+    }
+
+    async fn market(&self, symbol: &Symbol) -> Result<Market, ServiceError> {
+        Market::new(
+            symbol.clone(),
+            true,
+            MarketStatus::Trading,
+            Decimal::new(1, 2),
+            0,
+            "COMMODITY",
+        )
+        .map_err(|error| ServiceError::InvalidData(error.to_string()))
+    }
+
+    async fn klines(
+        &self,
+        _symbol: &Symbol,
+        timeframe: Timeframe,
+        _start_time: Option<i64>,
+        _end_time: Option<i64>,
+        _limit: u16,
+    ) -> Result<Vec<Candle>, ServiceError> {
+        let call = self.kline_calls.fetch_add(1, Ordering::SeqCst);
+        if call == 0 || timeframe != Timeframe::M1 {
+            return Ok(Vec::new());
+        }
+        Ok(vec![
+            m1_candle(60_000),
+            m1_candle(120_000),
+            m1_candle(180_000),
+        ])
     }
 
     async fn aggregate_trades_from(
@@ -413,6 +476,75 @@ async fn disconnect_with_unresolved_gap_keeps_status_degraded() {
         hub.snapshot(&symbol(), Timeframe::M1).await.status,
         LiveStatus::Degraded
     );
+    shutdown_tx.send(true).unwrap();
+    task.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn transient_reconciliation_retry_restores_ready_without_reconnect() {
+    let websocket = Arc::new(FakeStream {
+        scripts: Mutex::new(
+            vec![StreamScript {
+                events: Vec::new(),
+                stay_open: true,
+            }]
+            .into(),
+        ),
+        connections: AtomicUsize::new(0),
+    });
+    let candles = Arc::new(FakeCandles::default());
+    *candles.m1_bounds.lock().unwrap() = Some((60_000, 60_000));
+    let sessions = Arc::new(FakeSessions::default());
+    sessions
+        .known
+        .lock()
+        .unwrap()
+        .push(MarketSession::new("COMMODITY", SessionStatus::Regular, 0, 300_000, 10).unwrap());
+    let hub = Arc::new(MarketHub::new(32));
+    let rest = Arc::new(FlakyRest {
+        kline_calls: AtomicUsize::new(0),
+    });
+    let reconciler = Arc::new(GapReconciler::new(
+        rest.clone(),
+        candles.clone(),
+        sessions.clone(),
+        hub.clone(),
+    ));
+    let supervisor = Arc::new(StreamSupervisor::new(
+        websocket.clone(),
+        candles.clone(),
+        sessions.clone(),
+        hub.clone(),
+        reconciler,
+    ));
+    hub.set_status(&symbol(), LiveStatus::Ready).await;
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let task = tokio::spawn(async move { supervisor.run(symbol(), shutdown_rx).await });
+
+    for _ in 0..100 {
+        if hub.snapshot(&symbol(), Timeframe::M1).await.status == LiveStatus::Degraded {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        hub.snapshot(&symbol(), Timeframe::M1).await.status,
+        LiveStatus::Degraded
+    );
+    assert_eq!(rest.kline_calls.load(Ordering::SeqCst), 1);
+
+    tokio::time::advance(Duration::from_secs(16)).await;
+    for _ in 0..100 {
+        if hub.snapshot(&symbol(), Timeframe::M1).await.status == LiveStatus::Ready {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(
+        hub.snapshot(&symbol(), Timeframe::M1).await.status,
+        LiveStatus::Ready
+    );
+    assert_eq!(websocket.connections.load(Ordering::SeqCst), 1);
     shutdown_tx.send(true).unwrap();
     task.await.unwrap().unwrap();
 }
