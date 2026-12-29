@@ -79,6 +79,22 @@ export function fetchSupportResistance({
   return fetchJson(`/api/v1/support-resistance?${query}`, signal);
 }
 
+export function fetchChartAreas({
+  symbol,
+  interval,
+  limit = 30,
+  lookback = 1000,
+  signal
+}) {
+  const query = new URLSearchParams({
+    symbol,
+    interval,
+    limit: String(limit),
+    lookback: String(lookback)
+  });
+  return fetchJson(`/api/v1/chart-areas?${query}`, signal);
+}
+
 export function fetchRsiMetrics({ symbol, signal }) {
   const query = new URLSearchParams({ symbol });
   return fetchJson(`/api/v1/market-metrics/rsi?${query}`, signal);

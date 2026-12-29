@@ -240,6 +240,18 @@ const server = http.createServer((request, response) => {
   if (url.pathname === "/api/v1/market-metrics/rsi") {
     return json(response, []);
   }
+  if (url.pathname === "/api/v1/chart-areas") {
+    return json(response, {
+      symbol: "XAUUSD",
+      timeframe: "15m",
+      fairValueGaps: [],
+      liquidityPools: [],
+      liquiditySweeps: [],
+      structureEvents: [],
+      rsiDivergences: [],
+      sessionRanges: []
+    });
+  }
   if (url.pathname === "/api/v1/market-metrics/range-forecast") {
     return json(response, {
       symbol: "XAUUSD",

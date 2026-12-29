@@ -1,4 +1,5 @@
 use crate::{
+    chart_areas::{ChartAreasDto, detect_chart_areas},
     dto::{
         ApiErrorDto, CandleDto, CandlePageDto, MarketDto, ResyncDto, SnapshotDto, StatusDto,
         SyncStatusDto,
@@ -40,6 +41,7 @@ pub fn router(app_state: AppState) -> Router {
         .route("/api/v1/market-metrics/range-forecast", get(range_forecast))
         .route("/api/v1/sync-status", get(sync_status))
         .route("/api/v1/support-resistance", get(support_resistance))
+        .route("/api/v1/chart-areas", get(chart_areas))
         .merge(crate::analysis_api::router())
         .merge(crate::auth_api::router())
         .merge(crate::backtest_api::router())
@@ -117,6 +119,14 @@ struct CandleQuery {
 
 #[derive(Deserialize)]
 struct SupportResistanceQuery {
+    symbol: String,
+    interval: String,
+    limit: Option<usize>,
+    lookback: Option<u16>,
+}
+
+#[derive(Deserialize)]
+struct ChartAreasQuery {
     symbol: String,
     interval: String,
     limit: Option<usize>,
@@ -208,6 +218,31 @@ async fn support_resistance(
         message,
     })?;
     Ok(Json(zones))
+}
+
+async fn chart_areas(
+    State(state): State<AppState>,
+    Query(query): Query<ChartAreasQuery>,
+) -> Result<Json<ChartAreasDto>, ApiError> {
+    let symbol = parse_symbol(&query.symbol)?;
+    let timeframe = parse_timeframe(&query.interval)?;
+    let limit = query.limit.unwrap_or(30).clamp(1, 100);
+    let lookback = query.lookback.unwrap_or(1_000);
+    if !(MIN_SUPPORT_RESISTANCE_LOOKBACK..=MAX_HISTORY_LIMIT).contains(&lookback) {
+        return Err(ApiError::invalid("lookback must be between 100 and 5000"));
+    }
+    let candles = state
+        .candles
+        .latest(&symbol, timeframe, None, i64::from(lookback))
+        .await
+        .map_err(ApiError::from_service)?;
+    detect_chart_areas(&symbol, timeframe, &candles, limit)
+        .map(Json)
+        .map_err(|message| ApiError {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            code: "analysis_unavailable",
+            message,
+        })
 }
 
 async fn rsi_metrics(

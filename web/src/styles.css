@@ -947,3 +947,31 @@ body,
   margin: 0;
   padding-left: 18px;
 }
+
+.chart-price-zone[data-zone-source^="chart-"] {
+  z-index: 5;
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--zone-color) 65%, #d5d9df);
+  background: color-mix(in srgb, var(--zone-color) 32%, transparent);
+  opacity: 0.78;
+}
+
+.chart-price-zone[data-zone-source^="chart-"]::after {
+  top: 2px;
+  left: 6px;
+  padding: 2px 4px;
+  background: rgb(11 13 16 / 68%);
+  color: #e2e8f0;
+  font-size: 9px;
+}
+
+.chart-price-zone[data-zone-source="chart-structure"] {
+  z-index: 7;
+  border-style: solid;
+  opacity: 0.9;
+}
+
+.chart-price-zone[data-zone-source="chart-session-range"] {
+  z-index: 4;
+  opacity: 0.65;
+}

@@ -1,6 +1,7 @@
 import "./styles.css";
 import {
   fetchCandles,
+  fetchChartAreas,
   fetchMarkets,
   fetchRangeForecast,
   fetchRsiMetrics,
@@ -13,6 +14,8 @@ import { activeOverlayCount } from "./active-overlays.js";
 import * as authApi from "./auth-api.js";
 import { ensureSignedIn, watchSession } from "./auth-gate.js";
 import { CandleCountdown } from "./candle-countdown.js";
+import { ChartAreasController } from "./chart-areas-controller.js";
+import { ChartAreasRenderer } from "./chart-areas-renderer.js";
 import { ChartCardsVisibility } from "./chart-cards-visibility.js";
 import { createCandleChart } from "./chart.js";
 import { DrawerController } from "./drawer-controller.js";
@@ -73,6 +76,7 @@ const overlayNotifier = new ActiveOverlayNotifier({
 });
 const overlayRenderer = new PlanOverlayRenderer(chart);
 const supportResistanceRenderer = new SupportResistanceRenderer(chart);
+const chartAreasRenderer = new ChartAreasRenderer(chart);
 const chartLeftStack = document.createElement("div");
 const timeframeOverlayRoot = document.createElement("section");
 const decisionRoot = document.createElement("section");
@@ -91,6 +95,11 @@ const candleCountdownOutput = document.createElement("output");
 const supportResistanceButton = document.createElement("button");
 const supportResistanceHtfButton = document.createElement("button");
 const bollingerButton = document.createElement("button");
+const chartAreaFvgButton = document.createElement("button");
+const chartAreaLiquidityButton = document.createElement("button");
+const chartAreaStructureButton = document.createElement("button");
+const chartAreaSessionRangeButton = document.createElement("button");
+const chartAreaDivergenceButton = document.createElement("button");
 const chartCardsButton = document.createElement("button");
 const plansButton = document.createElement("button");
 const monitoringButton = document.createElement("button");
@@ -124,6 +133,7 @@ const marketMetrics = new MarketMetricsController({
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
   reportError: (scope, error) => errors.report(scope, error)
 });
+let chartAreas = null;
 
 function renderStatus(value) {
   status.value = value === "MARKET_CLOSED" ? "MARKET CLOSED" : value;
@@ -153,6 +163,7 @@ const controller = new MarketChartController({
     errors.guard("support-resistance", () =>
       supportResistance.load(timeframe.value)
     );
+    errors.guard("chart-areas", () => chartAreas?.load(timeframe.value));
     errors.guard("rsi", () => marketMetrics.loadRsi());
   },
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
@@ -188,6 +199,40 @@ bollingerButton.addEventListener("click", () => {
   bollingerButton.dataset.active = String(visible);
   bollingerButton.setAttribute("aria-pressed", String(visible));
 });
+function configureChartAreaButton(button, id, text, title) {
+  button.type = "button";
+  button.id = id;
+  button.className = "chart-toggle";
+  button.textContent = text;
+  button.title = title;
+  button.dataset.active = "false";
+  button.setAttribute("aria-pressed", "false");
+}
+configureChartAreaButton(chartAreaFvgButton, "chart-fvg-toggle", "FVG", "Fair Value Gaps");
+configureChartAreaButton(
+  chartAreaLiquidityButton,
+  "chart-liquidity-toggle",
+  "LIQ",
+  "Liquidity pools and sweeps"
+);
+configureChartAreaButton(
+  chartAreaStructureButton,
+  "chart-structure-toggle",
+  "STR",
+  "Market structure: BOS and CHoCH"
+);
+configureChartAreaButton(
+  chartAreaSessionRangeButton,
+  "chart-session-range-toggle",
+  "ORB",
+  "Asia session range"
+);
+configureChartAreaButton(
+  chartAreaDivergenceButton,
+  "chart-divergence-toggle",
+  "DIV",
+  "RSI regular divergence"
+);
 chartCardsButton.type = "button";
 chartCardsButton.id = "chart-cards-toggle";
 chartCardsButton.className = "chart-toggle";
@@ -196,6 +241,11 @@ drawerControls.append(
   supportResistanceButton,
   supportResistanceHtfButton,
   bollingerButton,
+  chartAreaFvgButton,
+  chartAreaLiquidityButton,
+  chartAreaStructureButton,
+  chartAreaSessionRangeButton,
+  chartAreaDivergenceButton,
   chartCardsButton
 );
 plansButton.type = "button";
@@ -222,6 +272,21 @@ chartLeftStack.append(timeframeOverlayRoot, decisionRoot, marketMetricsRoot);
 const chartCardsVisibility = new ChartCardsVisibility({
   container: chartLeftStack,
   button: chartCardsButton
+});
+chartAreas = new ChartAreasController({
+  symbol: SYMBOL,
+  activeTimeframe: () => timeframe.value,
+  fetchAreas: fetchChartAreas,
+  renderer: chartAreasRenderer,
+  buttons: {
+    fvg: chartAreaFvgButton,
+    liquidity: chartAreaLiquidityButton,
+    structure: chartAreaStructureButton,
+    sessionRange: chartAreaSessionRangeButton,
+    divergence: chartAreaDivergenceButton
+  },
+  guardNonFatal: (scope, operation) => errors.guard(scope, operation),
+  onChange: renderMonitoringUi
 });
 document.querySelector("#app").append(drawerControls, toastRegion, overlayStatusRegion, plansPanel, historyPanel);
 document.querySelector("#app").append(chartLeftStack);
@@ -319,6 +384,7 @@ const drawers = new DrawerController({
 });
 drawers.bind();
 supportResistance.bind();
+chartAreas.bind();
 
 const monitoringController = new MonitoringController({
   store: monitoring,
@@ -373,6 +439,7 @@ function renderMonitoringUi() {
       overlays: state.overlays
     });
     supportResistance.render();
+    chartAreas.render();
   }
   marketMetrics.render();
 }
@@ -460,6 +527,7 @@ async function switchTimeframe(interval) {
     renderMarketMetrics: () => marketMetrics.render()
   });
   errors.guard("range-forecast", () => marketMetrics.loadRangeForecast());
+  errors.guard("chart-areas", () => chartAreas.load(interval));
 }
 
 async function loadScalpingDashboard() {
@@ -559,6 +627,7 @@ window.addEventListener("beforeunload", () => {
   chartCardsVisibility.teardown();
   drawers.teardown();
   supportResistance.teardown();
+  chartAreas.teardown();
   marketMetrics.teardown();
   scalpingDashboardAbort?.abort();
   scalpingAuditSnapshotsAbort?.abort();

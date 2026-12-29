@@ -7,6 +7,7 @@ pub mod auth_api;
 #[cfg(test)]
 mod auth_tests;
 pub mod backtest_api;
+pub mod chart_areas;
 pub mod config;
 pub mod deployment_rollover;
 pub mod dto;

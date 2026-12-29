@@ -260,11 +260,11 @@ pub(super) fn primitive_version(
     }
 }
 
-pub(super) fn liquidity_pool_tolerance(atr: Decimal) -> Decimal {
+pub(crate) fn liquidity_pool_tolerance(atr: Decimal) -> Decimal {
     (atr * Decimal::new(25, 2)).max(Decimal::new(50, 2))
 }
 
-pub(super) fn liquidity_sweep_tolerance(atr: Decimal) -> Decimal {
+pub(crate) fn liquidity_sweep_tolerance(atr: Decimal) -> Decimal {
     (atr * Decimal::new(5, 2)).max(Decimal::new(10, 2))
 }
 
@@ -647,7 +647,7 @@ pub(super) fn fact_id(
     })
 }
 
-pub(super) fn rsi_pivots(
+pub(crate) fn rsi_pivots(
     candles: &[market_domain::Candle],
     swings: &[ConfirmedSwing],
     rsi_values: &[Option<Decimal>],
