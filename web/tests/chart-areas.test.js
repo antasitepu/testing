@@ -34,12 +34,15 @@ function memoryStorage() {
 test("chart areas renderer creates visible overlay zones and clears them", () => {
   const created = [];
   const removed = [];
+  const lines = new Map();
   const renderer = new ChartAreasRenderer({
     createPriceZone: (zone) => {
       created.push(zone);
       return zone.id;
     },
-    removePriceZone: (handle) => removed.push(handle)
+    removePriceZone: (handle) => removed.push(handle),
+    setLineSeries: (id, options, points) => lines.set(id, points),
+    removeLineSeries: (id) => lines.delete(id)
   });
   const areas = {
     fairValueGaps: [
@@ -93,7 +96,46 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
         low: "100",
         complete: true
       }
-    ]
+    ],
+    candlestickPatterns: [
+      {
+        id: "c1",
+        kind: "HAMMER",
+        direction: "BULLISH",
+        openTime: 1_000_000,
+        confirmedAt: 1_060_000,
+        high: "106",
+        low: "99",
+        close: "105"
+      }
+    ],
+    ichimoku: {
+      tenkan: [{ time: 1_000_000, value: "101" }],
+      kijun: [{ time: 1_000_000, value: "102" }],
+      senkouA: [{ time: 1_000_000, value: "103" }],
+      senkouB: [{ time: 1_000_000, value: "102" }],
+      chikou: [{ time: 1_000_000, value: "100" }],
+      cloud: [
+        {
+          startTime: 1_000_000,
+          endTime: 1_900_000,
+          low: "102",
+          high: "103",
+          bullish: true
+        }
+      ]
+    },
+    fibonacci: {
+      direction: "BULLISH",
+      startTime: 1_000_000,
+      high: "110",
+      low: "100",
+      levels: [{ ratio: "0.618", price: "103.82" }]
+    },
+    pivotPoints: {
+      dayStart: 0,
+      levels: [{ label: "P", price: "102" }]
+    }
   };
   renderer.render({
     timeframe: "15m",
@@ -103,16 +145,31 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
       liquidity: true,
       structure: true,
       sessionRange: true,
-      divergence: true
+      divergence: true,
+      pattern: true,
+      ichimoku: true,
+      fibonacci: true,
+      pivot: true
     }
   });
-  assert.deepEqual(created.map((zone) => zone.source), [
+  assert.deepEqual([...new Set(created.map((zone) => zone.source))], [
     "chart-fvg",
     "chart-liquidity",
     "chart-liquidity-sweep",
     "chart-structure",
     "chart-session-range",
-    "chart-rsi-divergence"
+    "chart-rsi-divergence",
+    "chart-pattern",
+    "chart-ichimoku-cloud",
+    "chart-fibonacci",
+    "chart-pivot"
+  ]);
+  assert.deepEqual([...lines.keys()], [
+    "ichimoku:tenkan",
+    "ichimoku:kijun",
+    "ichimoku:senkouA",
+    "ichimoku:senkouB",
+    "ichimoku:chikou"
   ]);
   assert.equal(created.find((zone) => zone.source === "chart-fvg").label, "FVG ↑");
   assert.equal(
@@ -120,9 +177,10 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
     "BOS ↑"
   );
 
+  const createdBefore = created.length;
   renderer.render({ timeframe: "15m", areas, visible: { fvg: false } });
-  assert.equal(removed.length, 6);
-  assert.equal(created.length, 6);
+  assert.equal(removed.length, createdBefore);
+  assert.equal(lines.size, 0);
 });
 
 test("chart areas controller toggles persist and only loads when visible", async () => {

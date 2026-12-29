@@ -102,6 +102,10 @@ const chartAreaLiquidityButton = document.createElement("button");
 const chartAreaStructureButton = document.createElement("button");
 const chartAreaSessionRangeButton = document.createElement("button");
 const chartAreaDivergenceButton = document.createElement("button");
+const chartAreaPatternButton = document.createElement("button");
+const chartAreaIchimokuButton = document.createElement("button");
+const chartAreaFibonacciButton = document.createElement("button");
+const chartAreaPivotButton = document.createElement("button");
 const chartCardsButton = document.createElement("button");
 const plansButton = document.createElement("button");
 const monitoringButton = document.createElement("button");
@@ -245,12 +249,40 @@ chartAreasPanel.id = "chart-areas-menu";
 chartAreasPanel.className = "chart-areas-menu";
 chartAreasPanel.hidden = true;
 chartAreasPanel.setAttribute("aria-label", "Chart areas");
+configureChartAreaButton(
+  chartAreaPatternButton,
+  "chart-pattern-toggle",
+  "PAT",
+  "Candlestick patterns"
+);
+configureChartAreaButton(
+  chartAreaIchimokuButton,
+  "chart-ichimoku-toggle",
+  "ICHI",
+  "Ichimoku cloud and lines"
+);
+configureChartAreaButton(
+  chartAreaFibonacciButton,
+  "chart-fibonacci-toggle",
+  "FIB",
+  "Automatic Fibonacci retracement"
+);
+configureChartAreaButton(
+  chartAreaPivotButton,
+  "chart-pivot-toggle",
+  "PIV",
+  "Classic pivot points from previous day"
+);
 chartAreasPanel.append(
   chartAreaFvgButton,
   chartAreaLiquidityButton,
   chartAreaStructureButton,
   chartAreaSessionRangeButton,
-  chartAreaDivergenceButton
+  chartAreaDivergenceButton,
+  chartAreaPatternButton,
+  chartAreaIchimokuButton,
+  chartAreaFibonacciButton,
+  chartAreaPivotButton
 );
 chartAreasButton.addEventListener("click", () => {
   chartAreasPanel.hidden = !chartAreasPanel.hidden;
@@ -303,7 +335,11 @@ chartAreas = new ChartAreasController({
     liquidity: chartAreaLiquidityButton,
     structure: chartAreaStructureButton,
     sessionRange: chartAreaSessionRangeButton,
-    divergence: chartAreaDivergenceButton
+    divergence: chartAreaDivergenceButton,
+    pattern: chartAreaPatternButton,
+    ichimoku: chartAreaIchimokuButton,
+    fibonacci: chartAreaFibonacciButton,
+    pivot: chartAreaPivotButton
   },
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
   onChange: renderMonitoringUi

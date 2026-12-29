@@ -1,8 +1,8 @@
 use analysis_core::{
     ConfirmedSwing, DivergenceKind, FairValueGapDirection, LiquiditySide, SessionRangeParameters,
-    SwingParameters, calculate_atr, calculate_rsi, detect_fair_value_gaps, detect_liquidity_pools,
-    detect_liquidity_sweeps, detect_regular_divergence, detect_session_ranges, detect_structure,
-    pool_lifecycle,
+    SwingKind, SwingParameters, calculate_atr, calculate_rsi, detect_fair_value_gaps,
+    detect_liquidity_pools, detect_liquidity_sweeps, detect_regular_divergence,
+    detect_session_ranges, detect_structure, pool_lifecycle,
 };
 use analysis_domain::{Direction, FactId, FactLifecycle, PrimitiveVersion};
 use market_domain::{Candle, Symbol, Timeframe};
@@ -29,6 +29,10 @@ pub struct ChartAreasDto {
     pub structure_events: Vec<StructureEventAreaDto>,
     pub rsi_divergences: Vec<RsiDivergenceAreaDto>,
     pub session_ranges: Vec<SessionRangeAreaDto>,
+    pub candlestick_patterns: Vec<CandlestickPatternAreaDto>,
+    pub ichimoku: Option<IchimokuAreaDto>,
+    pub fibonacci: Option<FibonacciAreaDto>,
+    pub pivot_points: Option<PivotPointsAreaDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -101,10 +105,83 @@ pub struct SessionRangeAreaDto {
     pub complete: bool,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CandlestickPatternAreaDto {
+    pub id: String,
+    pub kind: &'static str,
+    pub direction: &'static str,
+    pub open_time: i64,
+    pub confirmed_at: i64,
+    pub high: String,
+    pub low: String,
+    pub close: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IchimokuPointDto {
+    pub time: i64,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IchimokuCloudAreaDto {
+    pub start_time: i64,
+    pub end_time: i64,
+    pub low: String,
+    pub high: String,
+    pub bullish: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IchimokuAreaDto {
+    pub tenkan: Vec<IchimokuPointDto>,
+    pub kijun: Vec<IchimokuPointDto>,
+    pub senkou_a: Vec<IchimokuPointDto>,
+    pub senkou_b: Vec<IchimokuPointDto>,
+    pub chikou: Vec<IchimokuPointDto>,
+    pub cloud: Vec<IchimokuCloudAreaDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FibonacciLevelDto {
+    pub ratio: String,
+    pub price: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FibonacciAreaDto {
+    pub direction: &'static str,
+    pub start_time: i64,
+    pub high: String,
+    pub low: String,
+    pub levels: Vec<FibonacciLevelDto>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PivotLevelDto {
+    pub label: &'static str,
+    pub price: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PivotPointsAreaDto {
+    pub day_start: i64,
+    pub levels: Vec<PivotLevelDto>,
+}
+
 pub fn detect_chart_areas(
     symbol: &Symbol,
     timeframe: Timeframe,
     candles: &[Candle],
+    daily_candles: &[Candle],
     limit: usize,
 ) -> Result<ChartAreasDto, String> {
     let limit = limit.min(100);
@@ -117,6 +194,10 @@ pub fn detect_chart_areas(
         structure_events: Vec::new(),
         rsi_divergences: Vec::new(),
         session_ranges: Vec::new(),
+        candlestick_patterns: Vec::new(),
+        ichimoku: None,
+        fibonacci: None,
+        pivot_points: None,
     };
     if candles.is_empty() || limit == 0 {
         return Ok(dto);
@@ -348,7 +429,280 @@ pub fn detect_chart_areas(
                 complete: range.is_complete(),
             })
             .collect();
+    dto.candlestick_patterns = candlestick_patterns(candles, limit.min(20));
+    dto.ichimoku = ichimoku(candles);
+    dto.fibonacci = fibonacci(&structure.swings);
+    dto.pivot_points = pivot_points(daily_candles);
     Ok(dto)
+}
+
+fn candlestick_patterns(candles: &[Candle], limit: usize) -> Vec<CandlestickPatternAreaDto> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let mut patterns = Vec::new();
+    for index in 1..candles.len() {
+        let candle = &candles[index];
+        let previous = &candles[index - 1];
+        let range = candle.high - candle.low;
+        if range <= Decimal::ZERO {
+            continue;
+        }
+        let body = (candle.close - candle.open).abs();
+        let upper = candle.high - candle.open.max(candle.close);
+        let lower = candle.open.min(candle.close) - candle.low;
+        let previous_body = (previous.close - previous.open).abs();
+        let (kind, direction) = if previous.close < previous.open
+            && candle.close > candle.open
+            && candle.open <= previous.close
+            && candle.close >= previous.open
+            && body >= previous_body
+        {
+            ("BULLISH_ENGULFING", "BULLISH")
+        } else if previous.close > previous.open
+            && candle.close < candle.open
+            && candle.open >= previous.close
+            && candle.close <= previous.open
+            && body >= previous_body
+        {
+            ("BEARISH_ENGULFING", "BEARISH")
+        } else if body <= range * Decimal::new(1, 1) {
+            ("DOJI", "NEUTRAL")
+        } else if lower >= body * Decimal::TWO && upper <= body * Decimal::new(5, 1) {
+            ("HAMMER", "BULLISH")
+        } else if upper >= body * Decimal::TWO && lower <= body * Decimal::new(5, 1) {
+            ("SHOOTING_STAR", "BEARISH")
+        } else {
+            continue;
+        };
+        patterns.push(CandlestickPatternAreaDto {
+            id: format!("pattern-{}-{}", candle.open_time, kind),
+            kind,
+            direction,
+            open_time: candle.open_time,
+            confirmed_at: candle.close_time,
+            high: candle.high.to_string(),
+            low: candle.low.to_string(),
+            close: candle.close.to_string(),
+        });
+    }
+    patterns
+        .into_iter()
+        .rev()
+        .take(limit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect()
+}
+
+fn period_extremes(candles: &[Candle], index: usize, period: usize) -> Option<(Decimal, Decimal)> {
+    let start = index.checked_add(1)?.checked_sub(period)?;
+    let slice = candles.get(start..=index)?;
+    let high = slice.iter().map(|candle| candle.high).max()?;
+    let low = slice.iter().map(|candle| candle.low).min()?;
+    Some((high, low))
+}
+
+fn ichimoku(candles: &[Candle]) -> Option<IchimokuAreaDto> {
+    if candles.len() < 52 {
+        return None;
+    }
+    let mut tenkan = vec![None; candles.len()];
+    let mut kijun = vec![None; candles.len()];
+    let mut span_a = vec![None; candles.len()];
+    let mut span_b = vec![None; candles.len()];
+    let mut chikou = vec![None; candles.len()];
+    for index in 0..candles.len() {
+        if let Some((high, low)) = period_extremes(candles, index, 9) {
+            tenkan[index] = Some((high + low) / Decimal::TWO);
+        }
+        if let Some((high, low)) = period_extremes(candles, index, 26) {
+            kijun[index] = Some((high + low) / Decimal::TWO);
+        }
+        if let Some((high, low)) = period_extremes(candles, index, 52) {
+            span_b[index] = Some((high + low) / Decimal::TWO);
+        }
+        if let (Some(tenkan_value), Some(kijun_value)) = (tenkan[index], kijun[index]) {
+            let shifted = index.checked_add(26)?;
+            if shifted < candles.len() {
+                span_a[shifted] = Some((tenkan_value + kijun_value) / Decimal::TWO);
+            }
+        }
+        let shifted_b = index.checked_add(26)?;
+        if shifted_b < candles.len() {
+            span_b[shifted_b] = span_b[index];
+        }
+        if let Some(lagged) = candles.get(index.checked_add(26)?) {
+            chikou[index] = Some(lagged.close);
+        }
+    }
+    // span_b was overwritten above with shifted values after computing raw values.
+    // Recompute raw span B cleanly so the shifted series is correct.
+    span_b.fill(None);
+    for index in 0..candles.len() {
+        if let Some((high, low)) = period_extremes(candles, index, 52) {
+            let value = (high + low) / Decimal::TWO;
+            if let Some(shifted) = index
+                .checked_add(26)
+                .filter(|shifted| *shifted < candles.len())
+            {
+                span_b[shifted] = Some(value);
+            }
+        }
+    }
+    let points = |values: &[Option<Decimal>]| -> Vec<IchimokuPointDto> {
+        values
+            .iter()
+            .enumerate()
+            .filter_map(|(index, value)| {
+                Some(IchimokuPointDto {
+                    time: candles[index].open_time,
+                    value: (*value)?.to_string(),
+                })
+            })
+            .rev()
+            .take(200)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect()
+    };
+    let tenkan = points(&tenkan);
+    let kijun = points(&kijun);
+    let senkou_a = points(&span_a);
+    let senkou_b = points(&span_b);
+    let chikou = points(&chikou);
+    let cloud = (0..candles.len())
+        .filter_map(|index| {
+            let a = span_a[index]?;
+            let b = span_b[index]?;
+            let end_time = candles
+                .get(index + 1)
+                .map(|candle| candle.open_time)
+                .unwrap_or_else(|| {
+                    candles[index]
+                        .open_time
+                        .saturating_add(candles[index].timeframe.duration_ms())
+                });
+            Some(IchimokuCloudAreaDto {
+                start_time: candles[index].open_time,
+                end_time,
+                low: a.min(b).to_string(),
+                high: a.max(b).to_string(),
+                bullish: a >= b,
+            })
+        })
+        .rev()
+        .take(80)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    Some(IchimokuAreaDto {
+        tenkan,
+        kijun,
+        senkou_a,
+        senkou_b,
+        chikou,
+        cloud,
+    })
+}
+
+fn fibonacci(swings: &[ConfirmedSwing]) -> Option<FibonacciAreaDto> {
+    let latest_high = swings
+        .iter()
+        .filter(|swing| swing.kind == SwingKind::High)
+        .max_by_key(|swing| swing.confirmed_at)?;
+    let latest_low = swings
+        .iter()
+        .filter(|swing| swing.kind == SwingKind::Low)
+        .max_by_key(|swing| swing.confirmed_at)?;
+    let (high, low, direction, start_time) = if latest_high.price > latest_low.price {
+        let (high, low, direction, first) = if latest_high.confirmed_at >= latest_low.confirmed_at {
+            (
+                latest_high.price,
+                latest_low.price,
+                "BULLISH",
+                latest_low.pivot_open_time,
+            )
+        } else {
+            (
+                latest_high.price,
+                latest_low.price,
+                "BEARISH",
+                latest_high.pivot_open_time,
+            )
+        };
+        (high, low, direction, first)
+    } else {
+        return None;
+    };
+    let range = high - low;
+    if range <= Decimal::ZERO {
+        return None;
+    }
+    let ratios = [
+        ("0", Decimal::ZERO),
+        ("0.236", Decimal::new(236, 3)),
+        ("0.382", Decimal::new(382, 3)),
+        ("0.5", Decimal::new(5, 1)),
+        ("0.618", Decimal::new(618, 3)),
+        ("0.786", Decimal::new(786, 3)),
+        ("1", Decimal::ONE),
+    ];
+    let levels = ratios
+        .into_iter()
+        .map(|(ratio_label, ratio)| {
+            let price = if direction == "BULLISH" {
+                high - range * ratio
+            } else {
+                low + range * ratio
+            };
+            FibonacciLevelDto {
+                ratio: ratio_label.to_owned(),
+                price: price.round_dp(6).normalize().to_string(),
+            }
+        })
+        .collect();
+    Some(FibonacciAreaDto {
+        direction,
+        start_time,
+        high: high.to_string(),
+        low: low.to_string(),
+        levels,
+    })
+}
+
+fn pivot_points(daily_candles: &[Candle]) -> Option<PivotPointsAreaDto> {
+    let day = daily_candles.last()?;
+    let (high, low, close) = (day.high, day.low, day.close);
+    let pivot = (high + low + close) / Decimal::from(3);
+    let r1 = pivot * Decimal::TWO - low;
+    let s1 = pivot * Decimal::TWO - high;
+    let r2 = pivot + (high - low);
+    let s2 = pivot - (high - low);
+    let r3 = high + Decimal::TWO * (pivot - low);
+    let s3 = low - Decimal::TWO * (high - pivot);
+    let levels = [
+        ("S3", s3),
+        ("S2", s2),
+        ("S1", s1),
+        ("P", pivot),
+        ("R1", r1),
+        ("R2", r2),
+        ("R3", r3),
+    ]
+    .into_iter()
+    .map(|(label, price)| PivotLevelDto {
+        label,
+        price: price.round_dp(6).normalize().to_string(),
+    })
+    .collect();
+    Some(PivotPointsAreaDto {
+        day_start: day.open_time,
+        levels,
+    })
 }
 
 #[cfg(test)]
@@ -387,6 +741,7 @@ mod tests {
             &Symbol::new("XAUUSD").unwrap(),
             Timeframe::M30,
             &candles,
+            &[],
             30,
         )
         .unwrap();
@@ -398,8 +753,14 @@ mod tests {
 
     #[test]
     fn empty_history_returns_empty_areas() {
-        let areas =
-            detect_chart_areas(&Symbol::new("XAUUSD").unwrap(), Timeframe::M15, &[], 30).unwrap();
+        let areas = detect_chart_areas(
+            &Symbol::new("XAUUSD").unwrap(),
+            Timeframe::M15,
+            &[],
+            &[],
+            30,
+        )
+        .unwrap();
         assert!(areas.fair_value_gaps.is_empty());
         assert!(areas.session_ranges.is_empty());
     }

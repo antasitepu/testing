@@ -5,7 +5,11 @@ const LAYERS = Object.freeze([
   { key: "liquidity", button: "liquidity", storageKey: "gold-monitoring.chartAreas.liquidity" },
   { key: "structure", button: "structure", storageKey: "gold-monitoring.chartAreas.structure" },
   { key: "sessionRange", button: "sessionRange", storageKey: "gold-monitoring.chartAreas.sessionRange" },
-  { key: "divergence", button: "divergence", storageKey: "gold-monitoring.chartAreas.divergence" }
+  { key: "divergence", button: "divergence", storageKey: "gold-monitoring.chartAreas.divergence" },
+  { key: "pattern", button: "pattern", storageKey: "gold-monitoring.chartAreas.pattern" },
+  { key: "ichimoku", button: "ichimoku", storageKey: "gold-monitoring.chartAreas.ichimoku" },
+  { key: "fibonacci", button: "fibonacci", storageKey: "gold-monitoring.chartAreas.fibonacci" },
+  { key: "pivot", button: "pivot", storageKey: "gold-monitoring.chartAreas.pivot" }
 ]);
 
 export class ChartAreasController {

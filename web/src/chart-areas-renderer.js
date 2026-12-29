@@ -10,13 +10,23 @@ const COLORS = Object.freeze({
   choch: "rgba(249, 115, 22, 0.18)",
   session: "rgba(99, 102, 241, 0.16)",
   bullishDivergence: "rgba(20, 184, 166, 0.18)",
-  bearishDivergence: "rgba(225, 29, 72, 0.18)"
+  bearishDivergence: "rgba(225, 29, 72, 0.18)",
+  patternBullish: "rgba(34, 197, 94, 0.20)",
+  patternBearish: "rgba(239, 68, 68, 0.20)",
+  patternNeutral: "rgba(148, 163, 184, 0.18)",
+  ichimokuCloudBullish: "rgba(34, 197, 94, 0.14)",
+  ichimokuCloudBearish: "rgba(239, 68, 68, 0.14)",
+  fibonacci: "rgba(234, 179, 8, 0.16)",
+  pivot: "rgba(250, 204, 21, 0.16)",
+  pivotResistance: "rgba(248, 113, 113, 0.16)",
+  pivotSupport: "rgba(74, 222, 128, 0.16)"
 });
 
 export class ChartAreasRenderer {
   constructor(adapter) {
     this.adapter = adapter;
     this.owned = new Map();
+    this.lineIds = new Set();
   }
 
   render({ timeframe, areas = null, visible = {} }) {
@@ -136,6 +146,108 @@ export class ChartAreasRenderer {
         });
       }
     }
+    if (visible.pattern) {
+      for (const pattern of areas.candlestickPatterns ?? []) {
+        const color = pattern.direction === "BULLISH"
+          ? COLORS.patternBullish
+          : pattern.direction === "BEARISH"
+            ? COLORS.patternBearish
+            : COLORS.patternNeutral;
+        this.add(pattern.id, {
+          id: `pattern:${pattern.id}`,
+          low: numeric(pattern.low),
+          high: numeric(pattern.high),
+          startTime: overlayStartTime(pattern.openTime, timeframe),
+          endTime: barEndTime(pattern.openTime, timeframe, 1),
+          color,
+          label: patternLabel(pattern.kind),
+          levelKind: "candlestick-pattern",
+          source: "chart-pattern",
+          minHeight: 12,
+          fillOpacity: 0.10,
+          labelPlacement: "none"
+        });
+      }
+    }
+    if (visible.ichimoku && areas.ichimoku) {
+      const specs = [
+        ["ichimoku:tenkan", "#f97316", areas.ichimoku.tenkan],
+        ["ichimoku:kijun", "#38bdf8", areas.ichimoku.kijun],
+        ["ichimoku:senkouA", "#22c55e", areas.ichimoku.senkouA],
+        ["ichimoku:senkouB", "#ef4444", areas.ichimoku.senkouB],
+        ["ichimoku:chikou", "#a855f7", areas.ichimoku.chikou]
+      ];
+      if (typeof this.adapter.setLineSeries === "function") {
+        for (const [id, color, rawPoints] of specs) {
+          const points = (rawPoints ?? [])
+            .map((point) => ({
+              time: overlayStartTime(point.time, timeframe),
+              value: numeric(point.value)
+            }))
+            .filter((point) => point.time !== null && point.value !== null);
+          if (points.length > 0) {
+            this.adapter.setLineSeries(id, { color, lineWidth: 1 }, points);
+            this.lineIds.add(id);
+          }
+        }
+      }
+      for (const cloud of areas.ichimoku.cloud ?? []) {
+        this.add(`ichimoku-cloud:${cloud.startTime}`, {
+          id: `ichimoku-cloud:${cloud.startTime}`,
+          low: numeric(cloud.low),
+          high: numeric(cloud.high),
+          startTime: overlayStartTime(cloud.startTime, timeframe),
+          endTime: overlayStartTime(cloud.endTime, timeframe),
+          color: cloud.bullish
+            ? COLORS.ichimokuCloudBullish
+            : COLORS.ichimokuCloudBearish,
+          label: "",
+          levelKind: "ichimoku-cloud",
+          source: "chart-ichimoku-cloud",
+          minHeight: 1,
+          fillOpacity: 0.08,
+          labelPlacement: "none"
+        });
+      }
+    }
+    if (visible.fibonacci && areas.fibonacci) {
+      for (const level of areas.fibonacci.levels ?? []) {
+        this.add(`fib:${level.ratio}`, {
+          id: `fib:${level.ratio}`,
+          low: numeric(level.price),
+          high: numeric(level.price),
+          startTime: overlayStartTime(areas.fibonacci.startTime, timeframe),
+          color: COLORS.fibonacci,
+          label: `Fib ${level.ratio}`,
+          levelKind: "fibonacci",
+          source: "chart-fibonacci",
+          minHeight: 8,
+          fillOpacity: 0.12
+        });
+      }
+    }
+    if (visible.pivot && areas.pivotPoints) {
+      for (const level of areas.pivotPoints.levels ?? []) {
+        const isResistance = level.label.startsWith("R");
+        const isSupport = level.label.startsWith("S");
+        this.add(`pivot:${level.label}`, {
+          id: `pivot:${level.label}`,
+          low: numeric(level.price),
+          high: numeric(level.price),
+          startTime: overlayStartTime(areas.pivotPoints.dayStart, timeframe),
+          color: isResistance
+            ? COLORS.pivotResistance
+            : isSupport
+              ? COLORS.pivotSupport
+              : COLORS.pivot,
+          label: `Pivot ${level.label}`,
+          levelKind: "pivot",
+          source: "chart-pivot",
+          minHeight: 8,
+          fillOpacity: 0.12
+        });
+      }
+    }
   }
 
   add(key, zone) {
@@ -159,6 +271,12 @@ export class ChartAreasRenderer {
       this.adapter.removePriceZone(handle);
     }
     this.owned.clear();
+    if (typeof this.adapter.removeLineSeries === "function") {
+      for (const id of this.lineIds) {
+        this.adapter.removeLineSeries(id);
+      }
+    }
+    this.lineIds.clear();
   }
 }
 
@@ -183,4 +301,21 @@ function barEndTime(startMs, timeframe, bars) {
     return null;
   }
   return start + seconds * bars;
+}
+
+function patternLabel(kind) {
+  switch (kind) {
+    case "BULLISH_ENGULFING":
+      return "Engulf ↑";
+    case "BEARISH_ENGULFING":
+      return "Engulf ↓";
+    case "DOJI":
+      return "Doji";
+    case "HAMMER":
+      return "Hammer";
+    case "SHOOTING_STAR":
+      return "Star";
+    default:
+      return String(kind ?? "");
+  }
 }

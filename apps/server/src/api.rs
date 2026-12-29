@@ -236,7 +236,12 @@ async fn chart_areas(
         .latest(&symbol, timeframe, None, i64::from(lookback))
         .await
         .map_err(ApiError::from_service)?;
-    detect_chart_areas(&symbol, timeframe, &candles, limit)
+    let daily = state
+        .candles
+        .latest(&symbol, Timeframe::D1, None, 2)
+        .await
+        .map_err(ApiError::from_service)?;
+    detect_chart_areas(&symbol, timeframe, &candles, &daily, limit)
         .map(Json)
         .map_err(|message| ApiError {
             status: StatusCode::SERVICE_UNAVAILABLE,

@@ -18,6 +18,7 @@ import { LabelRail } from "./label-rail.js";
 export function createCandleChart(container) {
   const candles = createChartCandles();
   const priceZones = new Set();
+  const overlayLines = new Map();
   const labelRailRoot = container.ownerDocument.createElement("div");
   const labelRail = new LabelRail(labelRailRoot);
   labelRailRoot.hidden = true;
@@ -199,6 +200,29 @@ export function createCandleChart(container) {
       handle.anchorElement?.remove();
       refreshLabelRail();
     },
+    setLineSeries(id, options, points) {
+      let entry = overlayLines.get(id);
+      if (!entry) {
+        entry = chart.addSeries(LineSeries, {
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+          ...options
+        });
+        overlayLines.set(id, entry);
+      } else {
+        entry.applyOptions(options);
+      }
+      entry.setData(points);
+    },
+    removeLineSeries(id) {
+      const series = overlayLines.get(id);
+      if (!series) {
+        return;
+      }
+      chart.removeSeries(series);
+      overlayLines.delete(id);
+    },
     fitContent() {
       chart.timeScale().fitContent();
       refreshPriceZones();
@@ -209,6 +233,7 @@ export function createCandleChart(container) {
         handle.anchorElement?.remove();
       }
       priceZones.clear();
+      overlayLines.clear();
       labelRail.destroy();
       labelRailRoot.remove();
       resizeObserver?.disconnect();

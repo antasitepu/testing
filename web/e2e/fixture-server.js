@@ -249,7 +249,11 @@ const server = http.createServer((request, response) => {
       liquiditySweeps: [],
       structureEvents: [],
       rsiDivergences: [],
-      sessionRanges: []
+      sessionRanges: [],
+      candlestickPatterns: [],
+      ichimoku: null,
+      fibonacci: null,
+      pivotPoints: null
     });
   }
   if (url.pathname === "/api/v1/market-metrics/range-forecast") {
