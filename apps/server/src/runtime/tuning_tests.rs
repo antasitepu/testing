@@ -1758,6 +1758,12 @@ fn qm_grid_includes_lower_minimum_rr_candidates() {
         };
         parameters.min_head_shoulder_atr_fraction == Decimal::new(25, 2)
     }));
+    assert!(candidates.iter().any(|candidate| {
+        let PlanParameters::Quasimodo(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.scan_prior_swing_pairs
+    }));
 }
 
 #[test]
@@ -5483,10 +5489,41 @@ fn qm_candidates() -> Vec<Candidate> {
                                     max_structure_age_bars,
                                     max_entry_distance_atr,
                                     min_head_shoulder_atr_fraction,
+                                    scan_prior_swing_pairs: false,
                                 }),
                             });
                         }
                     }
+                }
+            }
+        }
+    }
+    for minimum_zone_ticks in [10] {
+        for tolerance_atr_multiplier in [Decimal::new(35, 2), Decimal::new(5, 1)] {
+            for minimum_rr in [Decimal::new(12, 1), Decimal::new(15, 1)] {
+                for max_entry_distance_atr in [Decimal::new(3, 0), Decimal::new(5, 0)] {
+                    let label = format!(
+                        "qm-zone{}-tol{}-buf0.2-rr{}-age10-dist{}-priorpairs",
+                        minimum_zone_ticks,
+                        tolerance_atr_multiplier,
+                        minimum_rr,
+                        max_entry_distance_atr
+                    );
+                    candidates.push(Candidate {
+                        label,
+                        parameters: PlanParameters::Quasimodo(QuasimodoParameters {
+                            minimum_zone_ticks,
+                            tolerance_atr_multiplier,
+                            atr_period: 14,
+                            atr_buffer_multiplier: Decimal::new(2, 1),
+                            minimum_rr,
+                            max_bars_valid: 10,
+                            max_structure_age_bars: 10,
+                            max_entry_distance_atr,
+                            min_head_shoulder_atr_fraction: Decimal::new(5, 1),
+                            scan_prior_swing_pairs: true,
+                        }),
+                    });
                 }
             }
         }

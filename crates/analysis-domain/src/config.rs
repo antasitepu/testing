@@ -187,6 +187,8 @@ pub struct QuasimodoParameters {
         skip_serializing_if = "is_default_qm_min_head_shoulder_atr_fraction"
     )]
     pub min_head_shoulder_atr_fraction: Decimal,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scan_prior_swing_pairs: bool,
 }
 
 pub fn default_qm_min_head_shoulder_atr_fraction() -> Decimal {

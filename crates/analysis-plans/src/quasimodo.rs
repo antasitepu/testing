@@ -155,109 +155,114 @@ fn find_setup(
             .iter()
             .filter(|swing| swing.confirmed_at < structure_break.id.confirmed_at)
             .collect();
-        let Some(pair) = matching.windows(2).last() else {
-            continue;
-        };
-        let shoulder = pair[0];
-        let head = pair[1];
-        let valid_extreme = if structure_break.direction == Direction::Sell {
-            head.price > shoulder.price
+        let windows: Vec<_> = matching.windows(2).collect();
+        let pairs: Vec<_> = if parameters.scan_prior_swing_pairs {
+            windows.into_iter().rev().collect()
         } else {
-            head.price < shoulder.price
+            windows.into_iter().last().into_iter().collect()
         };
-        if head.kind != swing_kind || !valid_extreme {
-            continue;
+        for pair in pairs {
+            let shoulder = pair[0];
+            let head = pair[1];
+            let valid_extreme = if structure_break.direction == Direction::Sell {
+                head.price > shoulder.price
+            } else {
+                head.price < shoulder.price
+            };
+            if head.kind != swing_kind || !valid_extreme {
+                continue;
+            }
+            let Some(neckline) = neckline_swings
+                .iter()
+                .find(|swing| swing.id == structure_break.broken_swing_id)
+            else {
+                continue;
+            };
+            // Classic order: the broken swing formed between shoulder and head, so the
+            // break makes a lower low (bearish) or higher high (bullish).
+            if neckline.pivot_open_time <= shoulder.pivot_open_time
+                || neckline.pivot_open_time >= head.pivot_open_time
+                || neckline.confirmed_at >= structure_break.id.confirmed_at
+            {
+                continue;
+            }
+            let structure_age = snapshot
+                .evaluated_closed_candle_time
+                .saturating_sub(structure_break.id.confirmed_at);
+            let max_structure_age = snapshot
+                .target_timeframe
+                .duration_ms()
+                .checked_mul(i64::from(parameters.max_structure_age_bars))
+                .ok_or_else(|| PlanError::Serialization("QM structure age overflow".to_owned()))?;
+            if structure_age > max_structure_age {
+                continue;
+            }
+            let Some(atr) = decimal_fact(snapshot, FactKind::Atr)? else {
+                continue;
+            };
+            if atr <= Decimal::ZERO {
+                continue;
+            }
+            // Require a meaningful head vs shoulder range; LTF noise swings often
+            // form trivial two-pivot "patterns" with tiny separation.
+            let head_shoulder_range = (head.price - shoulder.price).abs();
+            if head_shoulder_range < atr * parameters.min_head_shoulder_atr_fraction {
+                continue;
+            }
+            // Counter-HTF QM entries on gold LTF are a major expectancy drain; only
+            // allow aligned / neutral / off / missing HTF context.
+            let htf = htf_context(snapshot, structure_break.direction, None);
+            if matches!(htf.alignment, HtfAlignment::Counter) {
+                continue;
+            }
+            let Some(latest_close) = decimal_fact(snapshot, FactKind::MarketClose)? else {
+                continue;
+            };
+            if (latest_close - shoulder.price).abs() / atr > parameters.max_entry_distance_atr {
+                continue;
+            }
+            let Some(atr_id) = snapshot
+                .target
+                .facts
+                .iter()
+                .filter(|fact| fact.id.kind == FactKind::Atr)
+                .max_by_key(|fact| fact.id.confirmed_at)
+                .map(|fact| fact.id.clone())
+            else {
+                continue;
+            };
+            let stop = if structure_break.direction == Direction::Sell {
+                head.price + atr * parameters.atr_buffer_multiplier
+            } else {
+                head.price - atr * parameters.atr_buffer_multiplier
+            };
+            let risk = (shoulder.price - stop).abs();
+            if risk <= Decimal::ZERO {
+                continue;
+            }
+            let Some((target_id, target_level)) = select_target(
+                snapshot,
+                structure_break.direction,
+                shoulder.price,
+                latest_close,
+                risk,
+                parameters,
+            )?
+            else {
+                continue;
+            };
+            return Ok(Some(QuasimodoSetup {
+                direction: structure_break.direction,
+                shoulder: shoulder.clone(),
+                head: head.clone(),
+                neckline: neckline.clone(),
+                structure_break,
+                target_id,
+                target_level,
+                atr_id,
+                atr,
+            }));
         }
-        let Some(neckline) = neckline_swings
-            .iter()
-            .find(|swing| swing.id == structure_break.broken_swing_id)
-        else {
-            continue;
-        };
-        // Classic order: the broken swing formed between shoulder and head, so the
-        // break makes a lower low (bearish) or higher high (bullish).
-        if neckline.pivot_open_time <= shoulder.pivot_open_time
-            || neckline.pivot_open_time >= head.pivot_open_time
-            || neckline.confirmed_at >= structure_break.id.confirmed_at
-        {
-            continue;
-        }
-        let structure_age = snapshot
-            .evaluated_closed_candle_time
-            .saturating_sub(structure_break.id.confirmed_at);
-        let max_structure_age = snapshot
-            .target_timeframe
-            .duration_ms()
-            .checked_mul(i64::from(parameters.max_structure_age_bars))
-            .ok_or_else(|| PlanError::Serialization("QM structure age overflow".to_owned()))?;
-        if structure_age > max_structure_age {
-            continue;
-        }
-        let Some(atr) = decimal_fact(snapshot, FactKind::Atr)? else {
-            continue;
-        };
-        if atr <= Decimal::ZERO {
-            continue;
-        }
-        // Require a meaningful head vs shoulder range; LTF noise swings often
-        // form trivial two-pivot "patterns" with tiny separation.
-        let head_shoulder_range = (head.price - shoulder.price).abs();
-        if head_shoulder_range < atr * parameters.min_head_shoulder_atr_fraction {
-            continue;
-        }
-        // Counter-HTF QM entries on gold LTF are a major expectancy drain; only
-        // allow aligned / neutral / off / missing HTF context.
-        let htf = htf_context(snapshot, structure_break.direction, None);
-        if matches!(htf.alignment, HtfAlignment::Counter) {
-            continue;
-        }
-        let Some(latest_close) = decimal_fact(snapshot, FactKind::MarketClose)? else {
-            continue;
-        };
-        if (latest_close - shoulder.price).abs() / atr > parameters.max_entry_distance_atr {
-            continue;
-        }
-        let Some(atr_id) = snapshot
-            .target
-            .facts
-            .iter()
-            .filter(|fact| fact.id.kind == FactKind::Atr)
-            .max_by_key(|fact| fact.id.confirmed_at)
-            .map(|fact| fact.id.clone())
-        else {
-            continue;
-        };
-        let stop = if structure_break.direction == Direction::Sell {
-            head.price + atr * parameters.atr_buffer_multiplier
-        } else {
-            head.price - atr * parameters.atr_buffer_multiplier
-        };
-        let risk = (shoulder.price - stop).abs();
-        if risk <= Decimal::ZERO {
-            continue;
-        }
-        let Some((target_id, target_level)) = select_target(
-            snapshot,
-            structure_break.direction,
-            shoulder.price,
-            latest_close,
-            risk,
-            parameters,
-        )?
-        else {
-            continue;
-        };
-        return Ok(Some(QuasimodoSetup {
-            direction: structure_break.direction,
-            shoulder: shoulder.clone(),
-            head: head.clone(),
-            neckline: neckline.clone(),
-            structure_break,
-            target_id,
-            target_level,
-            atr_id,
-            atr,
-        }));
     }
     Ok(None)
 }

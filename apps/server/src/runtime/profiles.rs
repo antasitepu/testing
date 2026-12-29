@@ -399,6 +399,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 max_structure_age_bars,
                 max_entry_distance_atr,
                 min_head_shoulder_atr_fraction: Decimal::new(5, 1),
+                scan_prior_swing_pairs: false,
             })
         }
         PlanKind::TrendBreakout => {
