@@ -84,7 +84,10 @@ fn research_plans_are_disabled_in_production() {
         let enabled = matches!(
             (entry.plan, entry.timeframe),
             (PlanKind::TrendBreakout, Timeframe::H4)
-                | (PlanKind::SessionBreakout, Timeframe::M15 | Timeframe::H1)
+                | (
+                    PlanKind::SessionBreakout,
+                    Timeframe::M5 | Timeframe::M15 | Timeframe::H1
+                )
         );
         assert_eq!(
             entry.enabled, enabled,
@@ -95,6 +98,31 @@ fn research_plans_are_disabled_in_production() {
             assert!(entry.required_timeframes.is_empty());
         }
     }
+}
+
+#[test]
+fn session_breakout_m5_uses_staged_gate_parameters() {
+    let release_id = uuid::Uuid::nil();
+    let profile = RuntimeProfileCatalog::current()
+        .unwrap()
+        .profile(
+            release_id,
+            Symbol::new("XAUUSD").unwrap(),
+            PlanKind::SessionBreakout,
+            Timeframe::M5,
+        )
+        .unwrap();
+    assert!(profile.enabled);
+    assert_eq!(
+        profile.versions.parameter_version,
+        "SESSION_BREAKOUT-5m-runtime-v2-pp1-pc1"
+    );
+    let analysis_domain::PlanParameters::SessionBreakout(parameters) = profile.parameters else {
+        unreachable!()
+    };
+    assert_eq!(parameters.target_rr, Decimal::new(15, 1));
+    assert_eq!(parameters.minimum_entry_rr, Decimal::new(8, 1));
+    assert_eq!(parameters.maximum_normalized_width, Decimal::new(25, 1));
 }
 
 #[test]

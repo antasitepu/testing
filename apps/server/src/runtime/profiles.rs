@@ -518,12 +518,14 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
         }
         // Pre-registered values, identical on every timeframe (specs of 2026-11-07).
         // On 1h the ORB grid candidate orb-rr2-entry0.8-maxw2.5 passed the
-        // validation/test gate and replaced only those two parameters.
+        // validation/test gate and replaced only those two parameters. On 5m
+        // the low-timeframe staged candidate orb-rr1.5-entry0.8-maxw2.5 passed
+        // the train/validation/test gate and replaced target RR as well.
         PlanKind::SessionBreakout => {
-            let (maximum_normalized_width, minimum_entry_rr) = if timeframe == Timeframe::H1 {
-                (Decimal::new(25, 1), Decimal::new(8, 1))
-            } else {
-                (Decimal::new(2, 0), Decimal::ONE)
+            let (maximum_normalized_width, minimum_entry_rr, target_rr) = match timeframe {
+                Timeframe::H1 => (Decimal::new(25, 1), Decimal::new(8, 1), Decimal::new(2, 0)),
+                Timeframe::M5 => (Decimal::new(25, 1), Decimal::new(8, 1), Decimal::new(15, 1)),
+                _ => (Decimal::new(2, 0), Decimal::ONE, Decimal::new(2, 0)),
             };
             PlanParameters::SessionBreakout(SessionBreakoutParameters {
                 range_start_minute_utc: 0,
@@ -533,7 +535,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 atr_period: 14,
                 minimum_normalized_width: Decimal::new(5, 1),
                 maximum_normalized_width,
-                target_rr: Decimal::new(2, 0),
+                target_rr,
                 minimum_entry_rr,
             })
         }
@@ -601,15 +603,18 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
 }
 
 /// Research candidates stay disabled in production until they pass the sealed
-/// test window and the vault. SESSION_BREAKOUT 15m and 1h passed the
-/// train/validation/test gate on the session-corrected Exness XAUUSD dataset
-/// (dataset-exness-xauusd-20261223-v2) at 0.20 spread; other profiles remain
-/// disabled until their redesign is validated.
+/// test window and the vault. TREND_BREAKOUT 4h and SESSION_BREAKOUT 5m, 15m,
+/// and 1h passed the train/validation/test gate on the session-corrected Exness
+/// XAUUSD dataset (dataset-exness-xauusd-20261223-v2) at 0.20 spread; other
+/// profiles remain disabled until their redesign is validated.
 const fn runtime_enabled(plan: PlanKind, timeframe: Timeframe) -> bool {
     matches!(
         (plan, timeframe),
         (PlanKind::TrendBreakout, Timeframe::H4)
-            | (PlanKind::SessionBreakout, Timeframe::M15 | Timeframe::H1)
+            | (
+                PlanKind::SessionBreakout,
+                Timeframe::M5 | Timeframe::M15 | Timeframe::H1
+            )
     )
 }
 
@@ -681,7 +686,9 @@ fn runtime_parameter_version(plan: PlanKind, target_timeframe: Timeframe) -> Str
         PlanKind::MeanReversion if matches!(target_timeframe, Timeframe::M5 | Timeframe::M15) => {
             "v2"
         }
-        PlanKind::SessionBreakout if target_timeframe == Timeframe::H1 => "v2",
+        PlanKind::SessionBreakout if matches!(target_timeframe, Timeframe::M5 | Timeframe::H1) => {
+            "v2"
+        }
         PlanKind::TrendBreakout
         | PlanKind::MeanReversion
         | PlanKind::SessionBreakout

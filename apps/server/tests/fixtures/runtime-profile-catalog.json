@@ -1833,20 +1833,20 @@
   {
     "plan": "SESSION_BREAKOUT",
     "timeframe": "5m",
-    "enabled": false,
+    "enabled": true,
     "algorithmVersion": "SESSION_BREAKOUT-runtime-v1",
-    "parameterVersion": "SESSION_BREAKOUT-5m-runtime-v1-pp1-pc1",
+    "parameterVersion": "SESSION_BREAKOUT-5m-runtime-v2-pp1-pc1",
     "parameters": {
       "kind": "SESSION_BREAKOUT",
       "parameters": {
         "atrPeriod": 14,
         "decisionEndMinuteUtc": 720,
-        "maximumNormalizedWidth": "2",
-        "minimumEntryRr": "1",
+        "maximumNormalizedWidth": "2.5",
+        "minimumEntryRr": "0.8",
         "minimumNormalizedWidth": "0.5",
         "rangeEndMinuteUtc": 420,
         "rangeStartMinuteUtc": 0,
-        "targetRr": "2",
+        "targetRr": "1.5",
         "timeExitMinuteUtc": 1200
       }
     },
