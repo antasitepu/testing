@@ -100,6 +100,10 @@ export class ChartAreasController {
     }
     const abort = new this.AbortControllerClass();
     this.abort = abort;
+    if (this.areas && this.areas.timeframe !== interval) {
+      this.areas = null;
+      this.onChange();
+    }
     const areas = await this.fetchAreas({
       symbol: this.symbol,
       interval,

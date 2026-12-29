@@ -1,5 +1,3 @@
-import { defaultStorage } from "./browser-storage.js";
-import { readChartRange, writeChartRange } from "./chart-range-storage.js";
 
 export class ChartLifecycle {
   #generation = 0;
@@ -99,7 +97,6 @@ export class MarketChartController {
   #openMarketStream;
   #reconnecting = false;
   #signal = null;
-  #storage;
   #symbol;
   #toChartCandle;
   #shouldAcceptLiveChartUpdate;
@@ -119,8 +116,7 @@ export class MarketChartController {
         .then(operation)
         .catch(() => undefined),
     symbol = "XAUUSD",
-    historyLimit = 1000,
-    storage = defaultStorage()
+    historyLimit = 1000
   }) {
     this.#chart = chart;
     this.#fetchCandles = fetchCandles;
@@ -134,7 +130,6 @@ export class MarketChartController {
     this.#guardNonFatal = guardNonFatal;
     this.#symbol = symbol;
     this.#historyLimit = historyLimit;
-    this.#storage = storage;
   }
 
   #pageLimit(interval) {
@@ -155,7 +150,6 @@ export class MarketChartController {
     this.#onStatus("SYNCING");
 
     try {
-      const storedRange = readChartRange(this.#storage, this.#symbol, interval);
       const page = await this.#fetchCandles({
         symbol: this.#symbol,
         interval,
@@ -170,11 +164,9 @@ export class MarketChartController {
       this.#nextBefore = page.nextBefore;
       this.#chart.setHistory(this.#candles);
       this.#notifyActiveCandle(interval, this.#candles.at(-1));
-      if (storedRange) {
-        this.#chart.setVisibleRange(storedRange);
-      } else {
-        this.#chart.fitContent();
-      }
+      // Reset the viewport on every timeframe switch so the latest candles are
+      // always visible without restoring a stale zoom/pan range.
+      this.#chart.fitContent();
 
       const stream = this.#openMarketStream({
         symbol: this.#symbol,
@@ -263,9 +255,6 @@ export class MarketChartController {
   handleVisibleRange(range) {
     if (!range || !this.#shouldAcceptLiveChartUpdate()) {
       return;
-    }
-    if (this.#interval) {
-      writeChartRange(this.#storage, this.#symbol, this.#interval, range);
     }
     const info = this.#chart.barsInRange(range);
     if (info && info.barsBefore < 100) {

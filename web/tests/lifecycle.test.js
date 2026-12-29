@@ -368,7 +368,7 @@ test("active candle callback receives initial and forming candle close times", a
   ]);
 });
 
-test("switching restores and stores visible range per symbol timeframe", async () => {
+test("switching resets the chart viewport to fit the latest candles", async () => {
   const storage = memoryStorage();
   storage.setItem(
     "gold-monitoring.chart-range-v2:XAUUSD:1m",
@@ -383,17 +383,13 @@ test("switching restores and stores visible range per symbol timeframe", async (
     onStatus() {},
     storage
   });
-  chart.subscribeVisibleRange((range) => controller.handleVisibleRange(range));
 
   await controller.switchTo("1m");
-  assert.deepEqual(chart.ranges.at(-1), { from: 10, to: 30 });
-  assert.equal(chart.fitCount, 0);
+  assert.equal(chart.ranges.length, 0);
+  assert.equal(chart.fitCount, 1);
 
-  chart.visibleHandler({ from: 14, to: 34 });
-  assert.equal(
-    storage.getItem("gold-monitoring.chart-range-v2:XAUUSD:1m"),
-    JSON.stringify({ from: 14, to: 34 })
-  );
+  await controller.switchTo("5m");
+  assert.equal(chart.fitCount, 2);
 });
 
 test("history limit can be configured per timeframe", async () => {
