@@ -4,7 +4,10 @@ use crate::{
         ApiErrorDto, CandleDto, CandlePageDto, MarketDto, ResyncDto, SnapshotDto, StatusDto,
         SyncStatusDto,
     },
-    market_bias::{MARKET_BIAS_TIMEFRAMES, MarketBiasDto, MarketBiasInput, analyze_market_bias},
+    market_bias::{
+        MARKET_BIAS_TIMEFRAMES, MarketBiasCacheKey, MarketBiasDto, MarketBiasInput,
+        analyze_market_bias,
+    },
     range_forecast::RangeForecastDto,
     state::AppState,
     support_resistance::{SupportResistanceZoneDto, detect_support_resistance_zones},
@@ -295,12 +298,13 @@ async fn market_bias(
         .map_or(0, |elapsed| {
             i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
         });
-    let daily = state
+    let mut daily = state
         .candles
         .latest(&symbol, Timeframe::D1, None, 2)
         .await
         .map_err(ApiError::from_service)?;
-    let mut prepared = Vec::new();
+    daily.retain(|candle| candle.close_time <= now_ms);
+    let mut raw_inputs = Vec::new();
     for (timeframe, weight) in MARKET_BIAS_TIMEFRAMES {
         let mut candles = state
             .candles
@@ -311,6 +315,22 @@ async fn market_bias(
         if candles.is_empty() {
             continue;
         }
+        raw_inputs.push((timeframe, weight, candles));
+    }
+    let key = MarketBiasCacheKey {
+        timeframes: raw_inputs
+            .iter()
+            .filter_map(|(timeframe, _, candles)| {
+                candles.last().map(|candle| (*timeframe, candle.close_time))
+            })
+            .collect(),
+        daily_close: daily.last().map(|candle| candle.close_time),
+    };
+    if let Some(cached) = state.market_bias_cache.get(&key) {
+        return Ok(Json(cached));
+    }
+    let mut prepared = Vec::new();
+    for (timeframe, weight, candles) in raw_inputs {
         let areas =
             detect_chart_areas(&symbol, timeframe, &candles, &daily, 30).map_err(|message| {
                 ApiError {
@@ -339,7 +359,9 @@ async fn market_bias(
             },
         )
         .collect::<Vec<_>>();
-    Ok(Json(analyze_market_bias(&symbol, &inputs)))
+    let bias = analyze_market_bias(&symbol, &inputs);
+    state.market_bias_cache.put(key, bias.clone());
+    Ok(Json(bias))
 }
 
 /// Display only: the typical high-low range of the coming 24 bars.

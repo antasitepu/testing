@@ -15,6 +15,7 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::sync::Mutex;
 
 /// Timeframes and their confluence weights, from higher to lower.
 pub const MARKET_BIAS_TIMEFRAMES: [(Timeframe, i32); 4] = [
@@ -97,6 +98,41 @@ pub struct MarketBiasInput<'a> {
     pub candles: &'a [Candle],
     pub areas: &'a ChartAreasDto,
     pub support_resistance: &'a [SupportResistanceZoneDto],
+}
+
+/// The bias only changes when one of its closed-candle inputs changes.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MarketBiasCacheKey {
+    pub timeframes: Vec<(Timeframe, i64)>,
+    pub daily_close: Option<i64>,
+}
+
+struct MarketBiasCacheEntry {
+    key: MarketBiasCacheKey,
+    response: MarketBiasDto,
+}
+
+/// Bounded, single-entry cache that avoids recomputing four chart-area scans
+/// on every 60-second card refresh while no input candle has closed.
+#[derive(Default)]
+pub struct MarketBiasCache {
+    entry: Mutex<Option<MarketBiasCacheEntry>>,
+}
+
+impl MarketBiasCache {
+    pub fn get(&self, key: &MarketBiasCacheKey) -> Option<MarketBiasDto> {
+        let guard = self.entry.lock().ok()?;
+        guard
+            .as_ref()
+            .filter(|entry| entry.key == *key)
+            .map(|entry| entry.response.clone())
+    }
+
+    pub fn put(&self, key: MarketBiasCacheKey, response: MarketBiasDto) {
+        if let Ok(mut guard) = self.entry.lock() {
+            *guard = Some(MarketBiasCacheEntry { key, response });
+        }
+    }
 }
 
 struct Factor {
@@ -821,5 +857,26 @@ mod tests {
         assert_eq!(bias.as_of, None);
         assert!(bias.timeframes.is_empty());
         assert!(bias.reasons.is_empty());
+    }
+
+    #[test]
+    fn cache_returns_only_matching_closed_candle_keys() {
+        let cache = MarketBiasCache::default();
+        let bias = analyze_market_bias(&symbol(), &[]);
+        let key = MarketBiasCacheKey {
+            timeframes: vec![(Timeframe::H1, 100)],
+            daily_close: Some(200),
+        };
+        assert!(cache.get(&key).is_none());
+        cache.put(key.clone(), bias.clone());
+        assert_eq!(cache.get(&key), Some(bias));
+        assert!(
+            cache
+                .get(&MarketBiasCacheKey {
+                    timeframes: vec![(Timeframe::H1, 101)],
+                    daily_close: Some(200),
+                })
+                .is_none()
+        );
     }
 }

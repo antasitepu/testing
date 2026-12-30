@@ -1,5 +1,6 @@
 use crate::auth::AuthService;
 use crate::execution_wake::ExecutionWakeSource;
+use crate::market_bias::MarketBiasCache;
 use crate::range_forecast::RangeForecaster;
 use crate::runtime::health::RuntimeHealthReader;
 use analysis_service::{BacktestStore, ConfigurationStore, RejectedCandidateStore, SignalStore};
@@ -24,6 +25,8 @@ pub struct AppState {
     pub runtime_health: RuntimeHealthReader,
     /// Display-only range forecast; `None` when no model file is configured.
     pub range_forecast: Option<Arc<RangeForecaster>>,
+    /// Bounded cache for the multi-timeframe bias card.
+    pub market_bias_cache: Arc<MarketBiasCache>,
     /// Application login; `None` leaves the API open, for loopback-only use.
     pub(crate) turnstile: Option<(Arc<crate::config::TurnstileConfig>, reqwest::Client)>,
     pub auth: Option<Arc<AuthService>>,
@@ -53,6 +56,7 @@ impl AppState {
             scalping_audits: None,
             runtime_health: RuntimeHealthReader::starting(0),
             range_forecast: None,
+            market_bias_cache: Arc::new(MarketBiasCache::default()),
             auth: None,
             turnstile: None,
             default_history_limit,

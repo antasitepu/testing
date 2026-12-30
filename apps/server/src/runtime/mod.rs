@@ -441,6 +441,17 @@ async fn monitor_readiness(
     symbol: Symbol,
     mut shutdown: watch::Receiver<bool>,
 ) {
+    let expected_timeframes = RuntimeProfileCatalog::current()
+        .map(|catalog| {
+            catalog
+                .entries()
+                .iter()
+                .filter(|entry| entry.enabled)
+                .map(|entry| entry.timeframe)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+        })
+        .map_err(|error| error.to_string());
     let mut interval = tokio::time::interval(Duration::from_secs(5));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -452,7 +463,17 @@ async fn monitor_readiness(
             }
             _ = interval.tick() => {
                 let now = current_unix_millis();
-                match load_runtime_diagnostics(&health, &pool, &symbol, now).await {
+                let expected_timeframes = match &expected_timeframes {
+                    Ok(expected) => *expected,
+                    Err(error) => {
+                        health.publish_readiness_failure(
+                            format!("readiness profile catalog failed: {error}"),
+                            now,
+                        );
+                        continue;
+                    }
+                };
+                match load_runtime_diagnostics(&health, &pool, &symbol, now, expected_timeframes).await {
                     Ok((diagnostics, ready, reason)) => {
                         let feed_degraded = hub.snapshot(&symbol, Timeframe::M1).await.status
                             == market_domain::LiveStatus::Degraded;
@@ -532,64 +553,52 @@ const RUNTIME_DIAGNOSTICS_SQL: &str = "WITH active_release AS ( \
          WHEN '30m' THEN 4 WHEN '1h' THEN 5 WHEN '4h' THEN 6 WHEN '1d' THEN 7 \
      END";
 
+const RUNTIME_DIAGNOSTICS_SUMMARY_SQL: &str = "SELECT \
+     (SELECT COUNT(*) FROM ( \
+          SELECT DISTINCT ON (s.symbol, s.plan, s.interval) s.signal_id \
+          FROM signals s \
+          JOIN tracker_states ts ON ts.signal_id = s.signal_id \
+          LEFT JOIN virtual_trades vt ON vt.signal_id = s.signal_id \
+          WHERE s.symbol = $1 \
+            AND ts.state->>'setupState' = 'ENTRY_AVAILABLE' \
+            AND ts.state->>'tradeState' = 'NOT_ENTERED' \
+            AND vt.signal_id IS NULL \
+          ORDER BY s.symbol, s.plan, s.interval, s.created_at DESC, s.signal_id DESC \
+      ) active_recommendations) AS active_recommendation_count, \
+     (SELECT COUNT(*) FROM virtual_trades \
+      WHERE symbol = $1 AND trade_state = 'OPEN') AS active_trade_count, \
+     (SELECT MAX(last_trade_time) FROM market_event_cursors \
+      WHERE symbol = $1) AS latest_execution_activity, \
+     (SELECT MAX(ms.session_end_time) FROM market_sessions ms \
+      JOIN markets m ON m.session_market = ms.session_market \
+      WHERE m.symbol = $1 AND ms.session_status = 'NO_TRADING' \
+        AND ms.session_start_time <= $2) AS latest_no_trading_end, \
+     (SELECT close_time FROM candles \
+      WHERE symbol = $1 AND interval = '1m' \
+      ORDER BY open_time DESC LIMIT 1) AS latest_m1_close_time";
+
 async fn load_runtime_diagnostics(
     health: &RuntimeHealth,
     pool: &PgPool,
     symbol: &Symbol,
     now: i64,
+    expected_timeframes: usize,
 ) -> Result<(RuntimeDiagnosticsSnapshot, bool, Option<String>), sqlx::Error> {
     let rows = sqlx::query(RUNTIME_DIAGNOSTICS_SQL)
         .bind(symbol.as_str())
         .fetch_all(pool)
         .await?;
+    let summary = sqlx::query(RUNTIME_DIAGNOSTICS_SUMMARY_SQL)
+        .bind(symbol.as_str())
+        .bind(now)
+        .fetch_one(pool)
+        .await?;
+    let active_recommendation_count: i64 = summary.get("active_recommendation_count");
+    let active_trade_count: i64 = summary.get("active_trade_count");
+    let latest_execution_activity: Option<i64> = summary.get("latest_execution_activity");
+    let latest_no_trading_end: Option<i64> = summary.get("latest_no_trading_end");
+    let latest_m1_close_time: Option<i64> = summary.get("latest_m1_close_time");
 
-    let active_recommendation_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM ( \
-             SELECT DISTINCT ON (s.symbol, s.plan, s.interval) s.signal_id \
-             FROM signals s \
-             JOIN tracker_states ts ON ts.signal_id = s.signal_id \
-             LEFT JOIN virtual_trades vt ON vt.signal_id = s.signal_id \
-             WHERE s.symbol = $1 \
-               AND ts.state->>'setupState' = 'ENTRY_AVAILABLE' \
-               AND ts.state->>'tradeState' = 'NOT_ENTERED' \
-               AND vt.signal_id IS NULL \
-             ORDER BY s.symbol, s.plan, s.interval, s.created_at DESC, s.signal_id DESC \
-         ) active_recommendations",
-    )
-    .bind(symbol.as_str())
-    .fetch_one(pool)
-    .await?;
-    let active_trade_count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM virtual_trades WHERE symbol = $1 AND trade_state = 'OPEN'",
-    )
-    .bind(symbol.as_str())
-    .fetch_one(pool)
-    .await?;
-    let latest_execution_activity: Option<i64> = sqlx::query_scalar(
-        "SELECT MAX(last_trade_time) FROM market_event_cursors WHERE symbol = $1",
-    )
-    .bind(symbol.as_str())
-    .fetch_one(pool)
-    .await?;
-    let latest_no_trading_end: Option<i64> = sqlx::query_scalar(
-        "SELECT MAX(ms.session_end_time) FROM market_sessions ms \
-         JOIN markets m ON m.session_market = ms.session_market \
-         WHERE m.symbol = $1 AND ms.session_status = 'NO_TRADING' \
-           AND ms.session_start_time <= $2",
-    )
-    .bind(symbol.as_str())
-    .bind(now)
-    .fetch_one(pool)
-    .await?;
-
-    let expected_timeframes = RuntimeProfileCatalog::current()
-        .map_err(|error| sqlx::Error::Protocol(error.to_string()))?
-        .entries()
-        .iter()
-        .filter(|entry| entry.enabled)
-        .map(|entry| entry.timeframe)
-        .collect::<std::collections::BTreeSet<_>>()
-        .len();
     let mut ready = rows.len() == expected_timeframes;
     let mut reason = if ready {
         None
@@ -653,14 +662,6 @@ async fn load_runtime_diagnostics(
         });
     }
 
-    let latest_m1_close_time: Option<i64> = sqlx::query_scalar(
-        "SELECT close_time FROM candles \
-         WHERE symbol = $1 AND interval = '1m' \
-         ORDER BY open_time DESC LIMIT 1",
-    )
-    .bind(symbol.as_str())
-    .fetch_optional(pool)
-    .await?;
     if !market_data_is_current(latest_m1_close_time, latest_no_trading_end, now) {
         ready = false;
         reason.get_or_insert_with(|| "1m candles have stopped arriving".to_owned());

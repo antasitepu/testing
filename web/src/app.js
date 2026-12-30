@@ -173,7 +173,6 @@ const controller = new MarketChartController({
       supportResistance.load(timeframe.value)
     );
     errors.guard("chart-areas", () => chartAreas?.load(timeframe.value));
-    errors.guard("rsi", () => marketMetrics.loadRsi());
   },
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
   historyLimit: (interval) => HISTORY_LIMIT_BY_TIMEFRAME[interval] ?? 1_000,
