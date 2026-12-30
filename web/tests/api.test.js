@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   fetchCandles,
   fetchMarkets,
-  fetchRsiMetrics,
   fetchSupportResistance,
   toChartCandle
 } from "../src/api.js";
@@ -41,23 +40,6 @@ test("rejects invalid decimal strings", () => {
       }),
     /Invalid decimal in open/
   );
-});
-
-test("encodes RSI metrics query", async (context) => {
-  const originalFetch = globalThis.fetch;
-  context.after(() => {
-    globalThis.fetch = originalFetch;
-  });
-  let request;
-  globalThis.fetch = async (url, options) => {
-    request = { url, options };
-    return Response.json([]);
-  };
-
-  await fetchRsiMetrics({ symbol: "XAUUSD", signal: "signal" });
-
-  assert.equal(request.url, "/api/v1/market-metrics/rsi?symbol=XAUUSD");
-  assert.equal(request.options.signal, "signal");
 });
 
 test("preserves server error codes", async (context) => {

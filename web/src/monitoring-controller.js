@@ -14,7 +14,6 @@ export class MonitoringController {
     showNotifications,
     primeNotifier,
     render,
-    refreshDashboard,
     guardNonFatal = (_scope, operation) => operation(),
     setTimeoutFn = globalThis.setTimeout?.bind(globalThis),
     clearTimeoutFn = globalThis.clearTimeout?.bind(globalThis),
@@ -32,7 +31,6 @@ export class MonitoringController {
     this.showNotifications = showNotifications;
     this.primeNotifier = primeNotifier;
     this.render = render;
-    this.refreshDashboard = refreshDashboard;
     this.guardNonFatal = guardNonFatal;
     this.setTimeoutFn = setTimeoutFn;
     this.clearTimeoutFn = clearTimeoutFn;
@@ -72,7 +70,6 @@ export class MonitoringController {
     }
     if (this.store.applyEvent(event)) {
       this.render();
-      this.guardNonFatal("scalping-dashboard", this.refreshDashboard);
     }
   }
 
@@ -112,7 +109,6 @@ export class MonitoringController {
         }
         throw error;
       }
-      await this.guardNonFatal("scalping-dashboard", this.refreshDashboard);
     });
   }
 

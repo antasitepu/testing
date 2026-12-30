@@ -1,9 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  createScalpingAuditSnapshot,
-  fetchScalpingAuditComparison,
-  fetchScalpingAuditSnapshots,
   fetchScalpingDashboard,
   fetchMonitoringSnapshot,
   fetchVirtualTrade,
@@ -75,84 +72,6 @@ test("scalping dashboard API encodes query and validates dashboard response", as
 
   globalThis.fetch = async () => Response.json({ mode: "SCALPING" });
   await assert.rejects(fetchScalpingDashboard({ symbol: "XAUUSD" }), /Invalid scalping dashboard/);
-});
-
-test("scalping audit snapshot API creates and lists persisted snapshots", async (context) => {
-  const originalFetch = globalThis.fetch;
-  context.after(() => {
-    globalThis.fetch = originalFetch;
-  });
-  const urls = [];
-  globalThis.fetch = async (url, options = {}) => {
-    urls.push([url, options.method || "GET"]);
-    if (options.method === "POST") {
-      return Response.json(scalpingSnapshot("snapshot-1"));
-    }
-    return Response.json({ items: [scalpingSnapshot("snapshot-1")], nextCursor: 123 });
-  };
-
-  const created = await createScalpingAuditSnapshot({ symbol: "XAUUSD" });
-  const listed = await fetchScalpingAuditSnapshots({ symbol: "XAUUSD", limit: 10 });
-
-  assert.deepEqual(urls, [
-    ["/api/v1/runtime/scalping-audit-snapshots?symbol=XAUUSD", "POST"],
-    ["/api/v1/runtime/scalping-audit-snapshots?symbol=XAUUSD&limit=10", "GET"]
-  ]);
-  assert.equal(created.snapshotId, "snapshot-1");
-  assert.equal(listed.items[0].snapshotId, "snapshot-1");
-
-  globalThis.fetch = async () => Response.json({ items: null });
-  await assert.rejects(fetchScalpingAuditSnapshots({ symbol: "XAUUSD" }), /Invalid scalping audit snapshots/);
-});
-
-test("scalping audit comparison API validates latest delta response", async (context) => {
-  const originalFetch = globalThis.fetch;
-  context.after(() => {
-    globalThis.fetch = originalFetch;
-  });
-  const urls = [];
-  globalThis.fetch = async (url, options = {}) => {
-    urls.push([url, options.method || "GET"]);
-    return Response.json({
-      symbol: "XAUUSD",
-      currentSnapshotId: "snapshot-2",
-      previousSnapshotId: "snapshot-1",
-      currentCreatedAtMs: 1_782_363_600_000,
-      previousCreatedAtMs: 1_782_360_000_000,
-      rows: [
-        {
-          timeframe: "1m",
-          plan: "RSI",
-          status: "OK",
-          previousStatus: "WATCH",
-          statusChanged: true,
-          closedTrades: 12,
-          previousClosedTrades: 8,
-          closedTradesDelta: 4,
-          netR: 3.5,
-          previousNetR: -1,
-          netRDelta: 4.5,
-          expectancyR: 0.29,
-          previousExpectancyR: -0.12,
-          expectancyRDelta: 0.41,
-          winRate: 0.5,
-          previousWinRate: 0.25,
-          winRateDelta: 0.25
-        }
-      ]
-    });
-  };
-
-  const comparison = await fetchScalpingAuditComparison({ symbol: "XAUUSD" });
-
-  assert.deepEqual(urls, [
-    ["/api/v1/runtime/scalping-audit-comparison?symbol=XAUUSD", "GET"]
-  ]);
-  assert.equal(comparison.rows[0].closedTradesDelta, 4);
-  assert.equal(comparison.rows[0].statusChanged, true);
-
-  globalThis.fetch = async () => Response.json({ rows: null });
-  await assert.rejects(fetchScalpingAuditComparison({ symbol: "XAUUSD" }), /Invalid scalping audit comparison/);
 });
 
 test("chart overlay and RSI cards keep every available market timeframe", () => {

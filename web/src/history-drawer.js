@@ -7,16 +7,10 @@ export class HistoryDrawer {
     this.document = options.document ?? container.ownerDocument ?? globalThis.document;
     this.fetchPage = options.fetchPage;
     this.onReplay = options.onReplay ?? (() => {});
-    this.onCaptureSnapshot = options.onCaptureSnapshot ?? (() => {});
-    this.onError = options.onError ?? (() => {});
-    this.onLoadMoreSnapshots = options.onLoadMoreSnapshots ?? (() => {});
     this.filters = {};
     this.items = [];
     this.dashboard = null;
     this.liveEvents = [];
-    this.auditComparison = null;
-    this.auditSnapshots = [];
-    this.hasMoreAuditSnapshots = false;
     this.nextCursor = null;
     this.loading = false;
     this.exhausted = false;
@@ -34,27 +28,6 @@ export class HistoryDrawer {
 
   setLiveEvents(events) {
     this.liveEvents = [...events];
-    if (this.isOpen) {
-      this.render();
-    }
-  }
-
-  setAuditSnapshots(snapshots) {
-    this.auditSnapshots = [...snapshots];
-    if (this.isOpen) {
-      this.render();
-    }
-  }
-
-  setAuditComparison(comparison) {
-    this.auditComparison = comparison;
-    if (this.isOpen) {
-      this.render();
-    }
-  }
-
-  setAuditSnapshotPaging(hasMore) {
-    this.hasMoreAuditSnapshots = Boolean(hasMore);
     if (this.isOpen) {
       this.render();
     }
@@ -115,16 +88,10 @@ export class HistoryDrawer {
     if (this.dashboard || this.liveEvents.length > 0) {
       const dashboardRoot = element(this.document, "section", "history-drawer__dashboard");
       new ScalpingDashboardPanel(dashboardRoot, {
-        document: this.document,
-        onCaptureSnapshot: this.onCaptureSnapshot,
-        onError: this.onError,
-        onLoadMoreSnapshots: this.onLoadMoreSnapshots
+        document: this.document
       }).render({
         dashboard: this.dashboard || emptyDashboard(),
-        liveEvents: this.liveEvents,
-        comparison: this.auditComparison,
-        hasMoreSnapshots: this.hasMoreAuditSnapshots,
-        snapshots: this.auditSnapshots
+        liveEvents: this.liveEvents
       });
       root.append(dashboardRoot);
     }

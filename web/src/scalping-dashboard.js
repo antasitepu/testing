@@ -13,42 +13,23 @@ export class ScalpingDashboardPanel {
   constructor(container, options = {}) {
     this.container = container;
     this.document = options.document ?? container.ownerDocument ?? globalThis.document;
-    this.onCaptureSnapshot = options.onCaptureSnapshot ?? (() => {});
-    this.onError = options.onError ?? (() => {});
-    this.onLoadMoreSnapshots = options.onLoadMoreSnapshots ?? (() => {});
     this.container.className = joinClass(this.container.className, "scalping-dashboard");
   }
 
   render(input) {
     const dashboard = input?.dashboard || input;
     const liveEvents = input?.dashboard ? input.liveEvents || [] : [];
-    const snapshots = input?.dashboard ? input.snapshots || [] : [];
-    const comparison = input?.dashboard ? input.comparison || null : null;
-    const hasMoreSnapshots = input?.dashboard ? Boolean(input.hasMoreSnapshots) : false;
     if (!dashboard) {
       this.container.replaceChildren();
       return;
     }
     const root = element(this.document, "section", "scalping-dashboard__body");
-    root.append(renderHeader(
-      this.document,
-      dashboard,
-      this.onCaptureSnapshot,
-      this.onError
-    ));
+    root.append(renderHeader(this.document, dashboard));
     const dashboardWithLiveEvents = withLiveJournalEvents(dashboard, liveEvents);
     root.append(renderSection(this.document, "Report", reportRowsFromDashboard(dashboardWithLiveEvents)));
     root.append(renderSection(this.document, "Signal Debug", debugRowsFromDashboard(dashboardWithLiveEvents), 12));
     root.append(renderSection(this.document, "Journal", journalRowsFromDashboard(dashboardWithLiveEvents)));
     root.append(renderSection(this.document, "Audit", auditRowsFromDashboard(dashboard)));
-    root.append(renderSection(this.document, "Delta", comparisonRows(comparison)));
-    root.append(renderSnapshotSection(
-      this.document,
-      snapshotRows(snapshots),
-      hasMoreSnapshots,
-      this.onLoadMoreSnapshots,
-      this.onError
-    ));
     this.container.replaceChildren(root);
   }
 }
@@ -163,40 +144,7 @@ function debugRejectedRows(dashboard) {
   }));
 }
 
-function snapshotRows(snapshots) {
-  return snapshots.map((snapshot) => {
-    const auditRows = snapshot.audit?.rows || [];
-    const lowCount = auditRows.filter((row) => row.status === "LOW_PERFORMER").length;
-    const watchCount = auditRows.filter((row) => row.status === "WATCH").length;
-    return {
-      label: formatSnapshotTime(snapshot.createdAtMs),
-      detail: [
-        `${snapshot.report?.lockedProfiles || 0}/${snapshot.report?.totalProfiles || 0} locked`,
-        `${lowCount} low`,
-        `${watchCount} watch`
-      ].join(" ")
-    };
-  });
-}
-
-function comparisonRows(comparison) {
-  return (comparison?.rows || []).map((row) => ({
-    label: [
-      row.timeframe,
-      planLabel(row.plan),
-      lower(row.status),
-      row.previousStatus ? `from ${lower(row.previousStatus)}` : "",
-      signedCount(row.closedTradesDelta, "trades"),
-      signedR(row.expectancyRDelta)
-    ].filter(Boolean).join(" "),
-    detail: [
-      signedR(row.netRDelta, "net"),
-      row.statusChanged ? "status changed" : ""
-    ].filter(Boolean).join(" ")
-  }));
-}
-
-function renderHeader(documentRef, dashboard, onCaptureSnapshot, onError) {
+function renderHeader(documentRef, dashboard) {
   const header = element(documentRef, "header", "scalping-dashboard__header");
   const title = element(documentRef, "strong", "scalping-dashboard__title", "Scalping");
   const report = dashboard.report || {};
@@ -205,38 +153,8 @@ function renderHeader(documentRef, dashboard, onCaptureSnapshot, onError) {
     `${report.activeOverlayCount || 0} active`,
     `${report.openTradeCount || 0} open`
   ].join(" "));
-  const capture = element(documentRef, "button", "scalping-dashboard__capture", "Snapshot");
-  capture.type = "button";
-  capture.dataset.action = "capture-scalping-snapshot";
-  capture.addEventListener("click", () => {
-    Promise.resolve(onCaptureSnapshot()).catch((error) =>
-      onError("scalping-audit-snapshot", error)
-    );
-  });
-  header.append(title, summary, capture);
+  header.append(title, summary);
   return header;
-}
-
-function renderSnapshotSection(
-  documentRef,
-  rows,
-  hasMoreSnapshots,
-  onLoadMoreSnapshots,
-  onError
-) {
-  const section = renderSection(documentRef, "Snapshots", rows, rows.length);
-  if (hasMoreSnapshots) {
-    const button = element(documentRef, "button", "scalping-dashboard__capture", "More");
-    button.type = "button";
-    button.dataset.action = "load-more-scalping-snapshots";
-    button.addEventListener("click", () => {
-      Promise.resolve(onLoadMoreSnapshots()).catch((error) =>
-        onError("scalping-audit-snapshots", error)
-      );
-    });
-    section.append(button);
-  }
-  return section;
 }
 
 function renderSection(documentRef, title, rows, limit = 8) {
@@ -313,38 +231,6 @@ function lower(value) {
 function formatR(value) {
   const numeric = Number(value);
   return Number.isFinite(numeric) ? `${numeric.toFixed(2)}R` : "";
-}
-
-function signedR(value, prefix = "") {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric) || numeric === 0) {
-    return "";
-  }
-  const sign = numeric > 0 ? "+" : "";
-  return `${prefix ? `${prefix} ` : ""}${sign}${numeric.toFixed(2)}R`;
-}
-
-function signedCount(value, suffix) {
-  const numeric = Number(value);
-  if (!Number.isFinite(numeric) || numeric === 0) {
-    return "";
-  }
-  const sign = numeric > 0 ? "+" : "";
-  return `${sign}${numeric} ${suffix}`;
-}
-
-function formatSnapshotTime(value) {
-  const date = new Date(Number(value));
-  if (Number.isNaN(date.getTime())) {
-    return "snapshot";
-  }
-  return date.toLocaleString("en-GB", {
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    month: "2-digit",
-    timeZone: "Asia/Jakarta"
-  });
 }
 
 function element(documentRef, tagName, className = "", text = "") {

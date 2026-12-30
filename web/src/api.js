@@ -95,24 +95,10 @@ export function fetchChartAreas({
   return fetchJson(`/api/v1/chart-areas?${query}`, signal);
 }
 
-export function fetchRsiMetrics({ symbol, signal }) {
-  const query = new URLSearchParams({ symbol });
-  return fetchJson(`/api/v1/market-metrics/rsi?${query}`, signal);
-}
-
 /** Display only: multi-timeframe confluence bias from chart areas. */
 export function fetchMarketBias({ symbol, signal }) {
   const query = new URLSearchParams({ symbol });
   return fetchJson(`/api/v1/market-metrics/bias?${query}`, signal);
-}
-
-/** Display only: typical high-low range of the coming bars (vol-v1 model). */
-export function fetchRangeForecast({ symbol, interval, signal }) {
-  const query = new URLSearchParams({ symbol });
-  if (interval) {
-    query.set("interval", interval);
-  }
-  return fetchJson(`/api/v1/market-metrics/range-forecast?${query}`, signal);
 }
 
 export function openMarketStream({ symbol, interval, onEvent, onError }) {

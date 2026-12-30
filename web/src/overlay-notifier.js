@@ -5,7 +5,6 @@ const DEFAULT_STABILITY_MS = 1_500;
 export class ActiveOverlayNotifier {
   constructor({
     notify,
-    playSound,
     renderStatus = () => {},
     now = () => Date.now(),
     setTimeoutFn = globalThis.setTimeout?.bind(globalThis),
@@ -13,7 +12,6 @@ export class ActiveOverlayNotifier {
     stabilityMs = DEFAULT_STABILITY_MS
   }) {
     this.notify = notify;
-    this.playSound = playSound;
     this.renderStatus = renderStatus;
     this.now = now;
     this.setTimeoutFn = setTimeoutFn;
@@ -68,7 +66,6 @@ export class ActiveOverlayNotifier {
     for (const event of stable) {
       if (this.pendingNotificationIds.has(event.id) && !this.notifiedIds.has(event.id)) {
         this.notify(event.message);
-        this.playSound(event);
         this.notifiedIds.add(event.id);
         this.pendingNotificationIds.delete(event.id);
       }
@@ -159,31 +156,6 @@ export function eventBelongsToTimeframe(event, activeTimeframe) {
   return Boolean(eventTimeframe && eventTimeframe === activeTimeframe);
 }
 
-export function createOverlaySoundPlayer({ audioContextFactory = defaultAudioContextFactory } = {}) {
-  let context = null;
-  return () => {
-    try {
-      context ??= audioContextFactory();
-      if (!context) {
-        return;
-      }
-      const oscillator = context.createOscillator();
-      const gain = context.createGain();
-      oscillator.type = "sine";
-      oscillator.frequency.value = 880;
-      gain.gain.setValueAtTime(0.001, context.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.08, context.currentTime + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, context.currentTime + 0.18);
-      oscillator.connect(gain);
-      gain.connect(context.destination);
-      oscillator.start();
-      oscillator.stop(context.currentTime + 0.2);
-    } catch {
-      // Browsers can block audio until a user gesture; toast still carries the signal.
-    }
-  };
-}
-
 function projectOverlays({ overlays, recommendations, virtualTrades, visibility }) {
   return Array.isArray(overlays)
     ? overlays
@@ -206,9 +178,4 @@ function overlayEvent({ id, plan, timeframe, direction, label, action = "" }) {
     action,
     message: `${label || overlaySummaryLabel(plan, direction)} overlay active`
   };
-}
-
-function defaultAudioContextFactory() {
-  const AudioContext = globalThis.AudioContext || globalThis.webkitAudioContext;
-  return AudioContext ? new AudioContext() : null;
 }

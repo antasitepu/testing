@@ -39,7 +39,6 @@ test("monitoring controller preserves bootstrap order and active-timeframe notif
     showNotifications: (messages) => calls.push(`notify:${messages.join(",")}`),
     primeNotifier: () => calls.push("prime"),
     render: () => calls.push("render"),
-    refreshDashboard: async () => calls.push("dashboard"),
     guardNonFatal: async (_scope, operation) => operation()
   });
 
@@ -58,7 +57,7 @@ test("monitoring controller preserves bootstrap order and active-timeframe notif
   calls.length = 0;
   streamHandlers.onEvent({ cursor: 11, payload: { timeframe: "5m" } });
   await Promise.resolve();
-  assert.deepEqual(calls, ["replay:11", "apply:11", "render", "dashboard"]);
+  assert.deepEqual(calls, ["replay:11", "apply:11", "render"]);
 
   calls.length = 0;
   streamHandlers.onEvent({ cursor: 12, payload: { timeframe: "1m" } });
@@ -67,8 +66,7 @@ test("monitoring controller preserves bootstrap order and active-timeframe notif
     "notify:event:12",
     "replay:12",
     "apply:12",
-    "render",
-    "dashboard"
+    "render"
   ]);
 });
 
@@ -102,7 +100,6 @@ test("monitoring controller does not notify or replay foreign-symbol events", ()
     showNotifications: (messages) => calls.push(`show:${messages.join(",")}`),
     primeNotifier() {},
     render: () => calls.push("render"),
-    refreshDashboard: async () => {},
     guardNonFatal: async (_scope, operation) => operation()
   });
 
@@ -153,7 +150,6 @@ test("monitoring controller refreshes snapshot after cursor resync before render
     showNotifications: (messages) => calls.push(`notify:${messages.join(",")}`),
     primeNotifier: () => calls.push("prime"),
     render: () => calls.push("render"),
-    refreshDashboard: async () => calls.push("dashboard"),
     guardNonFatal: async (_scope, operation) => operation()
   });
 
@@ -169,37 +165,8 @@ test("monitoring controller refreshes snapshot after cursor resync before render
     "prime",
     "notify:reconnected:9",
     "render",
-    "open:9",
-    "dashboard"
+    "open:9"
   ]);
-});
-
-test("dashboard failure during resync does not leave monitoring disconnected", async () => {
-  const opened = [];
-  const failures = [];
-  const controller = new MonitoringController({
-    store: {
-      latestCursor: 9,
-      applyEvent() {},
-      replaceSnapshot(snapshot) { this.latestCursor = snapshot.latestCursor; },
-      setConnectionState() {}
-    },
-    notifications: { markReconnected: () => [] },
-    fetchSnapshot: async () => ({ latestCursor: 10 }),
-    openStream: (cursor) => { opened.push(cursor); return { close() {} }; },
-    primeNotifier() {},
-    showNotifications() {},
-    render() {},
-    refreshDashboard: async () => { throw new Error("dashboard unavailable"); },
-    guardNonFatal: async (scope, operation) => {
-      try { return await operation(); }
-      catch (error) { failures.push([scope, error.message]); }
-    }
-  });
-  controller.stream = { close() {} };
-  await controller.handleResync({ cursor: 9 });
-  assert.deepEqual(opened, [10]);
-  assert.deepEqual(failures, [["scalping-dashboard", "dashboard unavailable"]]);
 });
 
 test("failed resync snapshot retries with capped backoff until the stream reopens", async () => {
@@ -231,7 +198,6 @@ test("failed resync snapshot retries with capped backoff until the stream reopen
     primeNotifier() {},
     showNotifications() {},
     render() {},
-    refreshDashboard: async () => {},
     guardNonFatal: async (scope, operation) => {
       try { return await operation(); }
       catch (error) { failures.push(scope); }
@@ -284,7 +250,6 @@ test("stop cancels pending resync retry and a superseded snapshot does not reope
     primeNotifier() {},
     showNotifications() {},
     render() {},
-    refreshDashboard: async () => {},
     guardNonFatal: async (_scope, operation) => {
       try { return await operation(); } catch { return undefined; }
     },

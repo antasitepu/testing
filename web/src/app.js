@@ -4,8 +4,6 @@ import {
   fetchChartAreas,
   fetchMarkets,
   fetchMarketBias,
-  fetchRangeForecast,
-  fetchRsiMetrics,
   fetchSupportResistance,
   openMarketStream,
   toChartCandle
@@ -27,10 +25,7 @@ import { MarketChartController } from "./lifecycle.js";
 import { HistoryDrawer } from "./history-drawer.js";
 import { MarketMetricsController } from "./market-metrics-controller.js";
 import {
-  createScalpingAuditSnapshot,
-  fetchScalpingAuditComparison,
   fetchMonitoringSnapshot,
-  fetchScalpingAuditSnapshots,
   fetchScalpingDashboard,
   fetchVirtualTrade,
   fetchVirtualTrades,
@@ -41,7 +36,7 @@ import { MarketMetricsCards } from "./market-metrics-card.js";
 import { MonitoringController } from "./monitoring-controller.js";
 import { NonFatalErrorReporter } from "./non-fatal-errors.js";
 import { NotificationCenter } from "./notifications.js";
-import { ActiveOverlayNotifier, createOverlaySoundPlayer, eventBelongsToTimeframe } from "./overlay-notifier.js";
+import { ActiveOverlayNotifier, eventBelongsToTimeframe } from "./overlay-notifier.js";
 import { buildPlanOverlays } from "./plan-overlay-projection.js";
 import { PlanOverlayRenderer } from "./overlay-renderer.js";
 import { PlansDrawer } from "./plans-drawer.js";
@@ -53,7 +48,7 @@ import { TimeframeOverlayCard } from "./timeframe-overlay-card.js";
 
 const SYMBOL = "XAUUSD";
 const DEFAULT_INTERVAL = "1m";
-const RSI_REFRESH_INTERVAL_MS = 60_000;
+const BIAS_REFRESH_INTERVAL_MS = 60_000;
 const HISTORY_LIMIT_BY_TIMEFRAME = Object.freeze({
   "1m": 1_000,
   "5m": 1_000,
@@ -72,7 +67,6 @@ const notifications = new NotificationCenter();
 const errors = new NonFatalErrorReporter();
 const overlayNotifier = new ActiveOverlayNotifier({
   notify: showNotification,
-  playSound: createOverlaySoundPlayer(),
   renderStatus: renderOverlayStatus
 });
 const overlayRenderer = new PlanOverlayRenderer(chart);
@@ -83,12 +77,7 @@ const timeframeOverlayRoot = document.createElement("section");
 const decisionRoot = document.createElement("section");
 const marketMetricsRoot = document.createElement("section");
 let scalpingDashboardAbort = null;
-let scalpingAuditSnapshotsAbort = null;
-let scalpingAuditComparisonAbort = null;
 let scalpingDashboard = null;
-let scalpingAuditSnapshots = [];
-let scalpingAuditSnapshotsNextCursor = null;
-let scalpingAuditComparison = null;
 let marketTimeframes = [];
 const drawerControls = document.createElement("div");
 const liveStatusGroup = document.createElement("div");
@@ -132,13 +121,9 @@ const supportResistance = new SupportResistanceController({
 });
 const marketMetrics = new MarketMetricsController({
   symbol: SYMBOL,
-  timeframes: chartMetricTimeframes,
   cards: marketMetricsCards,
-  fetchRsi: fetchRsiMetrics,
-  fetchRangeForecast,
   fetchMarketBias,
-  timeframe: () => timeframe.value,
-  intervalMs: RSI_REFRESH_INTERVAL_MS,
+  intervalMs: BIAS_REFRESH_INTERVAL_MS,
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
   reportError: (scope, error) => errors.report(scope, error)
 });
@@ -169,10 +154,14 @@ const controller = new MarketChartController({
     if (replayRef.current && !replayRef.current.acceptLiveChartUpdate()) {
       return;
     }
-    errors.guard("support-resistance", () =>
-      supportResistance.load(timeframe.value)
-    );
-    errors.guard("chart-areas", () => chartAreas?.load(timeframe.value));
+    if (supportResistance.visible) {
+      errors.guard("support-resistance", () =>
+        supportResistance.load(timeframe.value)
+      );
+    }
+    if (chartAreas?.anyVisible()) {
+      errors.guard("chart-areas", () => chartAreas.load(timeframe.value));
+    }
   },
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
   historyLimit: (interval) => HISTORY_LIMIT_BY_TIMEFRAME[interval] ?? 1_000,
@@ -415,20 +404,6 @@ const replay = new HistoryReplayController({
 replayRef.current = replay;
 const historyDrawer = new HistoryDrawer(historyPanel, {
   fetchPage: fetchVirtualTrades,
-  onError: (scope, error) => errors.report(scope, error),
-  onCaptureSnapshot: () =>
-    errors.guard("scalping-audit-snapshot", async () => {
-      await createScalpingAuditSnapshot({ symbol: SYMBOL });
-      await Promise.all([
-        loadScalpingDashboard(),
-        loadScalpingAuditSnapshots(),
-        loadScalpingAuditComparison()
-      ]);
-    }),
-  onLoadMoreSnapshots: () =>
-    errors.guard("scalping-audit-snapshots", () =>
-      loadScalpingAuditSnapshotsPage({ append: true })
-    ),
   onReplay: async (trade) => {
     await replay.start({
       tradeId: trade.virtualTradeId,
@@ -467,8 +442,6 @@ const drawers = new DrawerController({
       errors.guard("monitoring-history", () => historyDrawer.loadNext());
     }
     errors.guard("scalping-dashboard", loadScalpingDashboard);
-    errors.guard("scalping-audit-snapshots", loadScalpingAuditSnapshots);
-    errors.guard("scalping-audit-comparison", loadScalpingAuditComparison);
   }
 });
 drawers.bind();
@@ -487,7 +460,6 @@ const monitoringController = new MonitoringController({
   showNotifications,
   primeNotifier: primeOverlayNotifier,
   render: renderMonitoringUi,
-  refreshDashboard: loadScalpingDashboard,
   guardNonFatal: (scope, operation) => errors.guard(scope, operation)
 });
 
@@ -592,16 +564,9 @@ async function bootstrap() {
     errors.guard("timeframe-switch", () => switchTimeframe(timeframe.value));
   });
   await switchTimeframe(timeframe.value);
-  await marketMetrics.loadRsi();
   await errors.guard("market-bias", () => marketMetrics.loadBias());
   marketMetrics.startRefresh();
-  await monitoringController.start({
-    loadInitialData: async () => {
-      await loadScalpingDashboard();
-      await errors.guard("scalping-audit-snapshots", loadScalpingAuditSnapshots);
-      await errors.guard("scalping-audit-comparison", loadScalpingAuditComparison);
-    }
-  });
+  await monitoringController.start();
 }
 
 async function switchTimeframe(interval) {
@@ -616,7 +581,6 @@ async function switchTimeframe(interval) {
     loadSupportResistance: (timeframe) => supportResistance.load(timeframe),
     renderMarketMetrics: () => marketMetrics.render()
   });
-  errors.guard("range-forecast", () => marketMetrics.loadRangeForecast());
   errors.guard("chart-areas", () => chartAreas.load(interval));
 }
 
@@ -633,46 +597,6 @@ async function loadScalpingDashboard() {
   }
   scalpingDashboard = dashboard;
   historyDrawer.setDashboard(scalpingDashboard);
-}
-
-async function loadScalpingAuditSnapshots() {
-  return loadScalpingAuditSnapshotsPage({ append: false });
-}
-
-async function loadScalpingAuditSnapshotsPage({ append = false } = {}) {
-  scalpingAuditSnapshotsAbort?.abort();
-  const abort = new AbortController();
-  scalpingAuditSnapshotsAbort = abort;
-  const page = await fetchScalpingAuditSnapshots({
-    symbol: SYMBOL,
-    cursor: append ? scalpingAuditSnapshotsNextCursor : null,
-    limit: 8,
-    signal: abort.signal
-  });
-  if (scalpingAuditSnapshotsAbort !== abort) {
-    return;
-  }
-  scalpingAuditSnapshots = append
-    ? [...scalpingAuditSnapshots, ...page.items]
-    : page.items;
-  scalpingAuditSnapshotsNextCursor = page.nextCursor;
-  historyDrawer.setAuditSnapshots(scalpingAuditSnapshots);
-  historyDrawer.setAuditSnapshotPaging(scalpingAuditSnapshotsNextCursor !== null);
-}
-
-async function loadScalpingAuditComparison() {
-  scalpingAuditComparisonAbort?.abort();
-  const abort = new AbortController();
-  scalpingAuditComparisonAbort = abort;
-  const comparison = await fetchScalpingAuditComparison({
-    symbol: SYMBOL,
-    signal: abort.signal
-  });
-  if (scalpingAuditComparisonAbort !== abort) {
-    return;
-  }
-  scalpingAuditComparison = comparison;
-  historyDrawer.setAuditComparison(scalpingAuditComparison);
 }
 
 /** Adds the account button once a login is in force; local loopback use has none. */
@@ -722,8 +646,6 @@ window.addEventListener("beforeunload", () => {
   chartAreas.teardown();
   marketMetrics.teardown();
   scalpingDashboardAbort?.abort();
-  scalpingAuditSnapshotsAbort?.abort();
-  scalpingAuditComparisonAbort?.abort();
   controller.teardown();
   candleCountdown.destroy();
   chart.destroy();

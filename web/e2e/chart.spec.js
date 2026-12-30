@@ -326,33 +326,19 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/");
     await expect(page.locator("#live-status")).toHaveText("READY");
-    const card = page.locator(".market-metric-card").nth(1);
-    await expect(card.locator(".market-metric-card__header")).toHaveText(/Range\s*6h/i);
-    const rows = card.locator(".market-metric-card__row");
-    await expect(rows.nth(0)).toHaveText(/Est\s*43\.24/);
-    await expect(rows.nth(1)).toHaveText(/ATR\s*52\.09/);
-    await expect(rows.nth(2)).toHaveText(/Event\s*NFP \d\d:\d\d/);
-    for (const index of [0, 1, 2]) {
-      const label = await rows.nth(index).locator("span").first().boundingBox();
-      const value = await rows.nth(index).locator("span").last().boundingBox();
-      expect(label.x + label.width).toBeLessThanOrEqual(value.x);
-    }
-    const rangeBox = await card.boundingBox();
-    const rsiBox = await page.locator(".market-metric-card").nth(0).boundingBox();
-    expect(rsiBox.y + rsiBox.height).toBeLessThanOrEqual(rangeBox.y);
-    expect(Math.abs(rangeBox.x - rsiBox.x)).toBeLessThan(1);
-    await expect(page.locator(".market-metric-card")).toHaveCount(3);
-    const biasCard = page.locator(".market-metric-card").nth(2);
+    await expect(page.locator(".market-metric-card")).toHaveCount(1);
+    const biasCard = page.locator(".market-metric-card").nth(0);
     await expect(biasCard.locator(".market-metric-card__header")).toContainText("Bias");
     await expect(biasCard).toContainText("UP +42");
     await expect(biasCard).toContainText("68%");
+    const metricBox = await biasCard.boundingBox();
     const leftCards = page.locator(
       ".timeframe-overlays, .decision-card, .market-metric-card"
     );
     const leftCardBoxes = await leftCards.evaluateAll((elements) =>
       elements.map((element) => element.getBoundingClientRect())
     );
-    expect(leftCardBoxes.length).toBeGreaterThanOrEqual(5);
+    expect(leftCardBoxes.length).toBeGreaterThanOrEqual(3);
     for (const box of leftCardBoxes) {
       expect(Math.abs(box.width - leftCardBoxes[0].width)).toBeLessThan(1);
     }
@@ -391,7 +377,7 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
       for (const element of await cards.all()) {
         const box = await element.boundingBox();
         expect(box.width).toBeLessThanOrEqual(88);
-        expect(box.x).toBe(rsiBox.x);
+        expect(box.x).toBe(metricBox.x);
         expect(await element.evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
       }
     }

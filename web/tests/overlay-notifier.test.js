@@ -2,17 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   ActiveOverlayNotifier,
-  eventBelongsToTimeframe,
-  createOverlaySoundPlayer
+  eventBelongsToTimeframe
 } from "../src/overlay-notifier.js";
 
 test("notifies only when a plan overlay appears on the active timeframe", () => {
   const notifications = [];
-  const sounds = [];
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: (event) => sounds.push(event),
     ...timers.options
   });
 
@@ -34,17 +31,13 @@ test("notifies only when a plan overlay appears on the active timeframe", () => 
   timers.advance(1_500);
 
   assert.deepEqual(notifications, ["ict - buy overlay active"]);
-  assert.equal(sounds.length, 1);
-  assert.equal(sounds[0].id, "signal:ict-1");
 });
 
 test("notifies from canonical overlay projection only on active timeframe", () => {
   const notifications = [];
-  const sounds = [];
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: (event) => sounds.push(event),
     ...timers.options
   });
 
@@ -59,7 +52,6 @@ test("notifies from canonical overlay projection only on active timeframe", () =
   timers.advance(1_500);
 
   assert.deepEqual(notifications, ["qm - sell overlay active"]);
-  assert.deepEqual(sounds.map((event) => event.id), ["signal:qm-1"]);
 });
 
 test("does not notify again for the same active overlay until it clears and appears again", () => {
@@ -67,7 +59,6 @@ test("does not notify again for the same active overlay until it clears and appe
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: () => {},
     ...timers.options
   });
   const state = {
@@ -93,11 +84,9 @@ test("does not notify again for the same active overlay until it clears and appe
 
 test("does not notify stale overlays that appeared while their timeframe was inactive", () => {
   const notifications = [];
-  const sounds = [];
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: (event) => sounds.push(event),
     ...timers.options
   });
   const state = {
@@ -116,7 +105,6 @@ test("does not notify stale overlays that appeared while their timeframe was ina
   timers.advance(1_500);
 
   assert.deepEqual(notifications, ["ict - buy overlay active"]);
-  assert.deepEqual(sounds.map((event) => event.id), ["signal:ict-1"]);
 });
 
 test("action notifications require an explicit matching active timeframe", () => {
@@ -139,7 +127,6 @@ test("renders current timeframe overlay status and clears it when no valid overl
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: () => {},
-    playSound: () => {},
     renderStatus: (message) => statuses.push(message),
     ...timers.options
   });
@@ -175,12 +162,10 @@ test("renders current timeframe overlay status and clears it when no valid overl
 
 test("initial snapshot renders stable status without toast or sound", () => {
   const notifications = [];
-  const sounds = [];
   const statuses = [];
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: (event) => sounds.push(event),
     renderStatus: (message) => statuses.push(message),
     ...timers.options
   });
@@ -194,18 +179,15 @@ test("initial snapshot renders stable status without toast or sound", () => {
   timers.advance(1_500);
 
   assert.deepEqual(notifications, []);
-  assert.deepEqual(sounds, []);
   assert.deepEqual(statuses, ["", "ict - buy"]);
 });
 
 test("primed snapshot overlays do not notify after an earlier empty render", () => {
   const notifications = [];
-  const sounds = [];
   const statuses = [];
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: (event) => sounds.push(event),
     renderStatus: (message) => statuses.push(message),
     ...timers.options
   });
@@ -222,7 +204,6 @@ test("primed snapshot overlays do not notify after an earlier empty render", () 
   timers.advance(1_500);
 
   assert.deepEqual(notifications, []);
-  assert.deepEqual(sounds, []);
   assert.deepEqual(statuses, ["", "", "", "ict - buy"]);
 });
 
@@ -231,7 +212,6 @@ test("ignores hidden plans and closed virtual trades", () => {
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: () => {},
     ...timers.options
   });
 
@@ -247,11 +227,9 @@ test("ignores hidden plans and closed virtual trades", () => {
 
 test("does not notify or play sound for invalidated recommendation status", () => {
   const notifications = [];
-  const sounds = [];
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: (event) => sounds.push(event),
     ...timers.options
   });
 
@@ -267,17 +245,14 @@ test("does not notify or play sound for invalidated recommendation status", () =
   timers.advance(1_500);
 
   assert.deepEqual(notifications, []);
-  assert.deepEqual(sounds, []);
 });
 
 test("suppresses status notification and sound when an overlay disappears before it is stable", () => {
   const notifications = [];
-  const sounds = [];
   const statuses = [];
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: (event) => sounds.push(event),
     renderStatus: (message) => statuses.push(message),
     ...timers.options
   });
@@ -295,18 +270,15 @@ test("suppresses status notification and sound when an overlay disappears before
   timers.advance(1_000);
 
   assert.deepEqual(notifications, []);
-  assert.deepEqual(sounds, []);
   assert.deepEqual(statuses, ["", "", ""]);
 });
 
 test("suppresses virtual trade overlay notification when the trade closes before it is stable", () => {
   const notifications = [];
-  const sounds = [];
   const statuses = [];
   const timers = fakeTimers();
   const notifier = new ActiveOverlayNotifier({
     notify: (message) => notifications.push(message),
-    playSound: (event) => sounds.push(event),
     renderStatus: (message) => statuses.push(message),
     ...timers.options
   });
@@ -327,46 +299,7 @@ test("suppresses virtual trade overlay notification when the trade closes before
   timers.advance(1_000);
 
   assert.deepEqual(notifications, []);
-  assert.deepEqual(sounds, []);
   assert.deepEqual(statuses, ["", "", ""]);
-});
-
-test("overlay sound uses a slightly louder default peak", () => {
-  const ramps = [];
-  const context = {
-    currentTime: 10,
-    destination: {},
-    createOscillator() {
-      return {
-        type: "",
-        frequency: { value: 0 },
-        connect() {},
-        start() {},
-        stop() {}
-      };
-    },
-    createGain() {
-      return {
-        gain: {
-          setValueAtTime(value, time) {
-            ramps.push(["set", value, time]);
-          },
-          exponentialRampToValueAtTime(value, time) {
-            ramps.push(["ramp", value, time]);
-          }
-        },
-        connect() {}
-      };
-    }
-  };
-
-  createOverlaySoundPlayer({ audioContextFactory: () => context })();
-
-  assert.deepEqual(ramps, [
-    ["set", 0.001, 10],
-    ["ramp", 0.08, 10.02],
-    ["ramp", 0.001, 10.18]
-  ]);
 });
 
 function recommendation(signalId, plan, timeframe, direction) {
