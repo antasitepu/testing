@@ -14,9 +14,10 @@ use std::collections::BTreeSet;
 
 /// Shared with the app's display-only forecast; one definition for both.
 pub use analysis_core::range_forecast::{
-    EventKind, HORIZON_BARS, Lookbacks, MacroEvent, MacroEventRow, MacroEventsFile, RangeForecast,
-    RangeModel, VOL_VERSION, event_terms_between, events_between, har_features, new_york_slot,
-    relative_true_ranges, seasonal_feature,
+    DISPLAY_MODEL_ATR_HAR_SEASONAL, DISPLAY_MODEL_HARP, EventKind, HORIZON_BARS, Lookbacks,
+    MacroEvent, MacroEventRow, MacroEventsFile, RangeForecast, RangeModel, VOL_VERSION,
+    event_terms_between, events_between, har_features, new_york_slot, relative_true_ranges,
+    seasonal_feature,
 };
 
 /// Wilder ATR period of the baseline, the ATR the app uses.
@@ -798,10 +799,33 @@ pub fn vault_scores(
         let linear = |weights: &[f64], values: &[f64]| -> f64 {
             weights.iter().zip(values).map(|(w, v)| w * v).sum()
         };
-        let forecast = linear(
-            &model.coefficients,
-            &[1.0, origin.ln_rd, origin.ln_rw, origin.ln_rm, ln_season],
-        );
+        let forecast = match model.model.as_str() {
+            DISPLAY_MODEL_HARP => linear(
+                &model.coefficients,
+                &[
+                    1.0,
+                    origin.ln_rd_harp,
+                    origin.ln_rw_harp,
+                    origin.ln_rm_harp,
+                    ln_season,
+                ],
+            ),
+            DISPLAY_MODEL_ATR_HAR_SEASONAL => linear(
+                &model.coefficients,
+                &[
+                    1.0,
+                    origin.x_atr,
+                    origin.ln_rd,
+                    origin.ln_rw,
+                    origin.ln_rm,
+                    ln_season,
+                ],
+            ),
+            _ => linear(
+                &model.coefficients,
+                &[1.0, origin.ln_rd, origin.ln_rw, origin.ln_rm, ln_season],
+            ),
+        };
         let baseline = linear(&model.baseline_coefficients, &[1.0, origin.x_atr]);
         scores.origins += 1;
         scores.open_times.push(candles[origin.index].open_time);

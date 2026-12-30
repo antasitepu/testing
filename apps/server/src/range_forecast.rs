@@ -1,4 +1,4 @@
-//! Display-only range forecast: a frozen `vol-v1` HAR_RANGE_SEASONAL fit that
+//! Display-only range forecast: a frozen validated `vol-v1` range fit that
 //! estimates the typical high-low range of the coming 24 bars. It never feeds
 //! plans, signals or execution. See
 //! `docs/superpowers/specs/2026-11-08-gold-range-forecast-benchmark-design.md`.

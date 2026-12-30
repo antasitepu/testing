@@ -146,6 +146,25 @@ fn harp_model_forecast_uses_periodicity_filtered_features() {
 }
 
 #[test]
+fn atr_har_seasonal_model_forecast_includes_atr_term() {
+    let candles = flat_hours(600);
+    let last_open = candles.last().unwrap().open_time;
+    let opens: Vec<i64> = (1..=24).map(|step| last_open + step * HOUR).collect();
+    let mut model = model();
+    model.model = "ATR_HAR_RANGE_SEASONAL".to_owned();
+    model.coefficients = vec![0.0, 1.0, 0.0, 0.0, 0.0, 0.0];
+    assert_eq!(model.validated_timeframe(), Ok(Timeframe::H1));
+    let forecast = model
+        .forecast(&candles, Decimal::new(200, 2), &opens, Timeframe::H1)
+        .unwrap();
+    let x_atr = (2.0_f64 / 100.0).ln();
+    let expected = x_atr.exp() * 100.0;
+    assert!((forecast.range - expected).abs() < 1e-9 * expected);
+    model.coefficients.pop();
+    assert!(model.validated_timeframe().is_err());
+}
+
+#[test]
 fn malformed_models_are_rejected() {
     let mut short = model();
     short.coefficients.pop();

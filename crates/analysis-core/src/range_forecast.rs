@@ -16,6 +16,8 @@ pub const HORIZON_BARS: usize = 24;
 pub const DISPLAY_MODEL: &str = "HAR_RANGE_SEASONAL";
 /// Periodicity-filtered HAR model accepted for display once validated.
 pub const DISPLAY_MODEL_HARP: &str = "HAR_RANGE_HARP_SEASONAL";
+/// ATR-HAR hybrid model with a seasonal term, accepted for display once validated.
+pub const DISPLAY_MODEL_ATR_HAR_SEASONAL: &str = "ATR_HAR_RANGE_SEASONAL";
 const WEEK_DAYS: usize = 5;
 const MONTH_DAYS: usize = 22;
 const DAY_MS: i64 = 86_400_000;
@@ -153,8 +155,8 @@ pub fn harp_features(
     ])
 }
 
-/// A `HAR_RANGE_SEASONAL` fit frozen for display, with the `ATR14_CAL` fit of the
-/// same window for comparison. Built from a research log by
+/// A validated `vol-v1` range fit frozen for display, with the `ATR14_CAL` fit
+/// of the same window for comparison. Built from a research log by
 /// `scripts/research/export_range_model.py`.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -190,11 +192,22 @@ impl RangeModel {
         let checks = [
             (self.vol_version == VOL_VERSION, "volVersion must be vol-v1"),
             (
-                matches!(self.model.as_str(), DISPLAY_MODEL | DISPLAY_MODEL_HARP),
-                "model must be HAR_RANGE_SEASONAL or HAR_RANGE_HARP_SEASONAL",
+                matches!(
+                    self.model.as_str(),
+                    DISPLAY_MODEL | DISPLAY_MODEL_HARP | DISPLAY_MODEL_ATR_HAR_SEASONAL
+                ),
+                "model must be HAR_RANGE_SEASONAL, HAR_RANGE_HARP_SEASONAL or ATR_HAR_RANGE_SEASONAL",
             ),
             (self.horizon_bars == HORIZON_BARS, "horizonBars must be 24"),
-            (self.coefficients.len() == 5, "coefficients need 5 values"),
+            (
+                self.coefficients.len()
+                    == if self.model == DISPLAY_MODEL_ATR_HAR_SEASONAL {
+                        6
+                    } else {
+                        5
+                    },
+                "coefficients need 5 values, or 6 for ATR_HAR_RANGE_SEASONAL",
+            ),
             (
                 self.baseline_coefficients.len() == 2,
                 "baselineCoefficients need 2 values",
@@ -244,7 +257,15 @@ impl RangeModel {
         let linear = |weights: &[f64], values: &[f64]| -> f64 {
             weights.iter().zip(values).map(|(w, v)| w * v).sum()
         };
-        let range = linear(&self.coefficients, &[1.0, ln_rd, ln_rw, ln_rm, ln_season]).exp();
+        let range = if self.model == DISPLAY_MODEL_ATR_HAR_SEASONAL {
+            linear(
+                &self.coefficients,
+                &[1.0, x_atr, ln_rd, ln_rw, ln_rm, ln_season],
+            )
+        } else {
+            linear(&self.coefficients, &[1.0, ln_rd, ln_rw, ln_rm, ln_season])
+        }
+        .exp();
         let atr_range = linear(&self.baseline_coefficients, &[1.0, x_atr]).exp();
         Some(RangeForecast {
             range: range * close,
