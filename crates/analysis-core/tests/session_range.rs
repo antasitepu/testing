@@ -155,6 +155,26 @@ fn timeframes_that_do_not_divide_the_window_give_no_facts() {
 }
 
 #[test]
+fn london_and_us_windows_cover_their_utc_ranges() {
+    let candles = bars(Timeframe::H1, MONDAY, MONDAY + 24 * HOUR);
+    let london =
+        detect_session_ranges(&candles, &atr(&candles, 2), SessionRangeParameters::LONDON).unwrap();
+    assert_eq!(london.len(), 1);
+    assert_eq!(london[0].1.window_start, MONDAY + 7 * HOUR);
+    assert_eq!(london[0].1.window_end, MONDAY + 16 * HOUR);
+    assert_eq!(london[0].1.bar_count, 9);
+    assert!(london[0].1.is_complete());
+
+    let us =
+        detect_session_ranges(&candles, &atr(&candles, 2), SessionRangeParameters::US).unwrap();
+    assert_eq!(us.len(), 1);
+    assert_eq!(us[0].1.window_start, MONDAY + 13 * HOUR);
+    assert_eq!(us[0].1.window_end, MONDAY + 21 * HOUR);
+    assert_eq!(us[0].1.bar_count, 8);
+    assert!(us[0].1.is_complete());
+}
+
+#[test]
 fn unordered_candles_or_mismatched_atr_are_rejected() {
     let mut candles = bars(Timeframe::M5, MONDAY, MONDAY + HOUR);
     assert!(detect_session_ranges(&candles, &[], SessionRangeParameters::ASIA).is_err());

@@ -110,10 +110,29 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
     sessionRanges: [
       {
         id: "r1",
+        session: "ASIA",
         startTime: 0,
         endTime: 25_200_000,
         high: "105",
         low: "100",
+        complete: true
+      },
+      {
+        id: "r2",
+        session: "LONDON",
+        startTime: 25_200_000,
+        endTime: 57_600_000,
+        high: "106",
+        low: "101",
+        complete: true
+      },
+      {
+        id: "r3",
+        session: "US",
+        startTime: 46_800_000,
+        endTime: 75_600_000,
+        high: "107",
+        low: "102",
         complete: true
       }
     ],
@@ -201,6 +220,12 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
   assert.equal(
     created.find((zone) => zone.levelKind === "supply-zone").label,
     "Supply"
+  );
+  assert.deepEqual(
+    created
+      .filter((zone) => zone.source === "chart-session-range")
+      .map((zone) => zone.label),
+    ["Asia range", "London range", "US range"]
   );
   assert.equal(
     created.find((zone) => zone.source === "chart-structure").label,

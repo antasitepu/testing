@@ -299,7 +299,35 @@ const server = http.createServer((request, response) => {
         }
       ],
       rsiDivergences: [],
-      sessionRanges: [],
+      sessionRanges: [
+        {
+          id: "fixture-asia-range",
+          session: "ASIA",
+          startTime: anchor - 6 * duration,
+          endTime: anchor - 2 * duration,
+          high: "4120.00",
+          low: "4100.00",
+          complete: true
+        },
+        {
+          id: "fixture-london-range",
+          session: "LONDON",
+          startTime: anchor - 8 * duration,
+          endTime: anchor - 3 * duration,
+          high: "4128.00",
+          low: "4108.00",
+          complete: true
+        },
+        {
+          id: "fixture-us-range",
+          session: "US",
+          startTime: anchor - 5 * duration,
+          endTime: anchor - duration,
+          high: "4134.00",
+          low: "4112.00",
+          complete: true
+        }
+      ],
       candlestickPatterns: [],
       ichimoku: null,
       fibonacci: null,

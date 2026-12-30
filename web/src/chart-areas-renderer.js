@@ -10,7 +10,9 @@ const COLORS = Object.freeze({
   sweep: "rgba(168, 85, 247, 0.18)",
   bos: "rgba(132, 204, 22, 0.18)",
   choch: "rgba(249, 115, 22, 0.18)",
-  session: "rgba(99, 102, 241, 0.16)",
+  sessionAsia: "rgba(99, 102, 241, 0.16)",
+  sessionLondon: "rgba(14, 165, 233, 0.14)",
+  sessionUs: "rgba(168, 85, 247, 0.14)",
   bullishDivergence: "rgba(20, 184, 166, 0.18)",
   bearishDivergence: "rgba(225, 29, 72, 0.18)",
   patternBullish: "rgba(34, 197, 94, 0.20)",
@@ -130,14 +132,20 @@ export class ChartAreasRenderer {
         if (!range.complete) {
           continue;
         }
+        const session = String(range.session ?? "ASIA").toUpperCase();
+        const style = session === "LONDON"
+          ? { color: COLORS.sessionLondon, label: "London range" }
+          : session === "US"
+            ? { color: COLORS.sessionUs, label: "US range" }
+            : { color: COLORS.sessionAsia, label: "Asia range" };
         this.add(range.id, {
           id: `session:${range.id}`,
           low: numeric(range.low),
           high: numeric(range.high),
           startTime: overlayStartTime(range.startTime, timeframe),
           endTime: overlayStartTime(range.endTime, timeframe),
-          color: COLORS.session,
-          label: "Asia range",
+          color: style.color,
+          label: style.label,
           levelKind: "session-range",
           source: "chart-session-range",
           minHeight: 10,

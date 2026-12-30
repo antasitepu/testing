@@ -27,6 +27,18 @@ impl SessionRangeParameters {
         start_minute_utc: 0,
         end_minute_utc: 420,
     };
+
+    /// The London session window used by chart overlays: [07:00, 16:00) UTC.
+    pub const LONDON: Self = Self {
+        start_minute_utc: 7 * 60,
+        end_minute_utc: 16 * 60,
+    };
+
+    /// The US session window used by chart overlays: [13:00, 21:00) UTC.
+    pub const US: Self = Self {
+        start_minute_utc: 13 * 60,
+        end_minute_utc: 21 * 60,
+    };
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

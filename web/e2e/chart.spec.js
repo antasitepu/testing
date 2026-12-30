@@ -195,6 +195,10 @@ test("areas menu toggles chart layers, closes properly, and persists", async ({
   const supplyDemandZones = page.locator(
     '.chart-price-zone[data-zone-source="chart-supply-demand"]'
   );
+  const sessionRange = page.locator("#chart-session-range-toggle");
+  const sessionRangeZones = page.locator(
+    '.chart-price-zone[data-zone-source="chart-session-range"]'
+  );
 
   await expect(menu).toBeHidden();
   await areasButton.click();
@@ -223,6 +227,14 @@ test("areas menu toggles chart layers, closes properly, and persists", async ({
     )
     .toBe("true");
   await expect(supplyDemandZones).toHaveCount(2);
+  await sessionRange.click();
+  await expect(sessionRange).toHaveAttribute("aria-pressed", "true");
+  await expect(sessionRangeZones).toHaveCount(3);
+  await expect(
+    sessionRangeZones.evaluateAll((zones) =>
+      zones.map((zone) => zone.dataset.zoneKind)
+    )
+  ).resolves.toEqual(["Asia range", "London range", "US range"]);
   await expect
     .poll(async () => {
       const requests = await fixtureRequests(request);
@@ -244,12 +256,17 @@ test("areas menu toggles chart layers, closes properly, and persists", async ({
   await expect(fvgZones).toHaveCount(1);
   await expect(supplyDemand).toHaveAttribute("aria-pressed", "true");
   await expect(supplyDemandZones).toHaveCount(2);
+  await expect(sessionRange).toHaveAttribute("aria-pressed", "true");
+  await expect(sessionRangeZones).toHaveCount(3);
   await fvg.click();
   await expect(fvg).toHaveAttribute("aria-pressed", "false");
   await expect(fvgZones).toHaveCount(0);
   await supplyDemand.click();
   await expect(supplyDemand).toHaveAttribute("aria-pressed", "false");
   await expect(supplyDemandZones).toHaveCount(0);
+  await sessionRange.click();
+  await expect(sessionRange).toHaveAttribute("aria-pressed", "false");
+  await expect(sessionRangeZones).toHaveCount(0);
   await expect
     .poll(() =>
       page.evaluate(() => localStorage.getItem("gold-monitoring.chartAreas.fvg"))

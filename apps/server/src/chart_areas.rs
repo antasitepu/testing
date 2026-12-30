@@ -101,6 +101,7 @@ pub struct RsiDivergenceAreaDto {
 #[serde(rename_all = "camelCase")]
 pub struct SessionRangeAreaDto {
     pub id: String,
+    pub session: &'static str,
     pub start_time: i64,
     pub end_time: i64,
     pub high: String,
@@ -427,25 +428,41 @@ pub fn detect_chart_areas(
         )
         .collect();
 
-    dto.session_ranges =
-        detect_session_ranges(candles, &atr_output.values, SessionRangeParameters::ASIA)
+    let mut session_ranges = Vec::new();
+    for (session, parameters) in [
+        ("ASIA", SessionRangeParameters::ASIA),
+        ("LONDON", SessionRangeParameters::LONDON),
+        ("US", SessionRangeParameters::US),
+    ] {
+        for (_index, range) in detect_session_ranges(candles, &atr_output.values, parameters)
             .map_err(|error| error.to_string())?
-            .into_iter()
-            .rev()
-            .take(limit.min(7))
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(|(_index, range)| SessionRangeAreaDto {
-                id: format!("session-range-{}", range.session_day),
-                start_time: range.window_start,
-                end_time: range.window_end,
-                high: range.high.to_string(),
-                low: range.low.to_string(),
-                normalized_width: range.normalized_width.map(|value| value.to_string()),
-                complete: range.is_complete(),
-            })
-            .collect();
+        {
+            session_ranges.push((session, range));
+        }
+    }
+    session_ranges.sort_by_key(|(session, range)| (range.window_start, *session));
+    dto.session_ranges = session_ranges
+        .into_iter()
+        .rev()
+        .take(limit.min(21))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(|(session, range)| SessionRangeAreaDto {
+            id: format!(
+                "session-range-{}-{}",
+                session.to_ascii_lowercase(),
+                range.session_day
+            ),
+            session,
+            start_time: range.window_start,
+            end_time: range.window_end,
+            high: range.high.to_string(),
+            low: range.low.to_string(),
+            normalized_width: range.normalized_width.map(|value| value.to_string()),
+            complete: range.is_complete(),
+        })
+        .collect();
     dto.candlestick_patterns = candlestick_patterns(candles, limit.min(20));
     dto.supply_demand_zones = supply_demand_zones(candles, &atr_output.values, limit.min(30));
     dto.ichimoku = ichimoku(candles);
@@ -896,8 +913,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(areas.timeframe, Timeframe::M30);
-        assert_eq!(areas.session_ranges.len(), 1);
-        assert!(areas.session_ranges[0].complete);
+        assert_eq!(areas.session_ranges.len(), 3);
+        assert!(["ASIA", "LONDON", "US"].iter().all(|session| {
+            areas
+                .session_ranges
+                .iter()
+                .any(|range| range.session == *session && range.complete)
+        }));
         serde_json::to_value(&areas).unwrap();
     }
 
