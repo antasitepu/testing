@@ -329,7 +329,7 @@ body,
 .timeframe-overlays,
 .decision-card,
 .market-metric-card {
-  width: fit-content;
+  width: min(var(--chart-left-card-normal-width), 100%);
   min-width: 124px;
   max-width: 100%;
   border: 1px solid rgb(148 163 184 / 18%);
@@ -339,11 +339,6 @@ body,
   color: #f1f3f5;
   overflow: hidden;
   backdrop-filter: blur(10px);
-}
-
-.timeframe-overlays,
-.decision-card {
-  width: min(var(--chart-left-card-normal-width), 100%);
 }
 
 .timeframe-overlays__header,
@@ -476,7 +471,7 @@ body,
   display: flex;
   flex-direction: column;
   gap: 6px;
-  width: fit-content;
+  width: min(var(--chart-left-card-normal-width), 100%);
 }
 
 .drawer-toggle,

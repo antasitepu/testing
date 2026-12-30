@@ -346,6 +346,16 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
     await expect(biasCard.locator(".market-metric-card__header")).toContainText("Bias");
     await expect(biasCard).toContainText("UP +42");
     await expect(biasCard).toContainText("68%");
+    const leftCards = page.locator(
+      ".timeframe-overlays, .decision-card, .market-metric-card"
+    );
+    const leftCardBoxes = await leftCards.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect())
+    );
+    expect(leftCardBoxes.length).toBeGreaterThanOrEqual(5);
+    for (const box of leftCardBoxes) {
+      expect(Math.abs(box.width - leftCardBoxes[0].width)).toBeLessThan(1);
+    }
     if (viewport.width <= 480) {
       const toolbar = page.locator("#drawer-controls");
       const toolbarBox = await toolbar.boundingBox();

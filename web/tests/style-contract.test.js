@@ -89,7 +89,7 @@ test("chart overlay labels live in a column beside the price axis", () => {
   }
 });
 
-test("decision card uses the same normal width as timeframe overlay card", () => {
+test("left cards use the same normal width", () => {
   for (const file of cssFiles) {
     const css = readFileSync(file, "utf8");
     const normalized = normalizeCss(css);
@@ -99,8 +99,16 @@ test("decision card uses the same normal width as timeframe overlay card", () =>
       `${file} must define the shared normal left-card width`
     );
     assert(
-      normalized.includes(".timeframe-overlays,.decision-card{width:min(var(--chart-left-card-normal-width),100%)"),
-      `${file} must apply the shared normal width to TF Overlay and Decision cards`
+      normalized.includes(
+        ".timeframe-overlays,.decision-card,.market-metric-card{width:min(var(--chart-left-card-normal-width),100%)"
+      ),
+      `${file} must apply the shared normal width to overlay, decision and metric cards`
+    );
+    assert(
+      normalized.includes(
+        ".market-metrics{display:flex;flex-direction:column;gap:6px;width:min(var(--chart-left-card-normal-width),100%)"
+      ),
+      `${file} must size the metric stack to the shared left-card width`
     );
     assert(
       normalized.includes(".decision-card__header{grid-template-columns:1fr"),
