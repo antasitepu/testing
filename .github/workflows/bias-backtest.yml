@@ -131,7 +131,7 @@ jobs:
           age -r "$RESULTS_AGE_RECIPIENT" -o "results-bias-backtest.tar.age" "results-bias-backtest.tar"
           rm -f "results-bias-backtest.tar" "diagnostics-market_bias_backtest.log"
 
-      - uses: actions/upload-artifact@ea165f8d65e6b75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: results-bias-backtest
