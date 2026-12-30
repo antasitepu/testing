@@ -4,6 +4,7 @@ use crate::{
         ApiErrorDto, CandleDto, CandlePageDto, MarketDto, ResyncDto, SnapshotDto, StatusDto,
         SyncStatusDto,
     },
+    market_bias::{MARKET_BIAS_TIMEFRAMES, MarketBiasDto, MarketBiasInput, analyze_market_bias},
     range_forecast::RangeForecastDto,
     state::AppState,
     support_resistance::{SupportResistanceZoneDto, detect_support_resistance_zones},
@@ -38,6 +39,7 @@ pub fn router(app_state: AppState) -> Router {
         .route("/api/v1/candles", get(candles))
         .route("/api/v1/market-stream", get(market_stream))
         .route("/api/v1/market-metrics/rsi", get(rsi_metrics))
+        .route("/api/v1/market-metrics/bias", get(market_bias))
         .route("/api/v1/market-metrics/range-forecast", get(range_forecast))
         .route("/api/v1/sync-status", get(sync_status))
         .route("/api/v1/support-resistance", get(support_resistance))
@@ -280,6 +282,64 @@ async fn rsi_metrics(
         rows.push(RsiMetricDto { timeframe, value });
     }
     Ok(Json(rows))
+}
+
+/// Display only: multi-timeframe confluence bias from confirmed chart areas.
+async fn market_bias(
+    State(state): State<AppState>,
+    Query(query): Query<MarketQuery>,
+) -> Result<Json<MarketBiasDto>, ApiError> {
+    let symbol = parse_symbol(&query.symbol)?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| {
+            i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)
+        });
+    let daily = state
+        .candles
+        .latest(&symbol, Timeframe::D1, None, 2)
+        .await
+        .map_err(ApiError::from_service)?;
+    let mut prepared = Vec::new();
+    for (timeframe, weight) in MARKET_BIAS_TIMEFRAMES {
+        let mut candles = state
+            .candles
+            .latest(&symbol, timeframe, None, 1_000)
+            .await
+            .map_err(ApiError::from_service)?;
+        candles.retain(|candle| candle.close_time <= now_ms);
+        if candles.is_empty() {
+            continue;
+        }
+        let areas =
+            detect_chart_areas(&symbol, timeframe, &candles, &daily, 30).map_err(|message| {
+                ApiError {
+                    status: StatusCode::SERVICE_UNAVAILABLE,
+                    code: "analysis_unavailable",
+                    message,
+                }
+            })?;
+        let support_resistance =
+            detect_support_resistance_zones(&candles, 20).map_err(|message| ApiError {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: "analysis_unavailable",
+                message,
+            })?;
+        prepared.push((timeframe, weight, candles, areas, support_resistance));
+    }
+    let inputs = prepared
+        .iter()
+        .map(
+            |(timeframe, weight, candles, areas, support_resistance)| MarketBiasInput {
+                timeframe: *timeframe,
+                weight: *weight,
+                candles,
+                areas,
+                support_resistance,
+            },
+        )
+        .collect::<Vec<_>>();
+    Ok(Json(analyze_market_bias(&symbol, &inputs)))
 }
 
 /// Display only: the typical high-low range of the coming 24 bars.

@@ -22,7 +22,8 @@ test("market metrics controller refreshes RSI for the current timeframe", async 
       { timeframe: "1m", value: "41.2" },
       { timeframe: "5m", value: "53.8" }
     ],
-    rangeForecast: null
+    rangeForecast: null,
+    bias: null
   });
 });
 
@@ -59,6 +60,41 @@ test("market metrics controller loads the range forecast and refreshes it with R
   controller.startRefresh();
   await refresh();
   assert.deepEqual(scopes, ["rsi", "range-forecast"]);
+});
+
+test("market metrics controller loads and refreshes the multi-timeframe bias", async () => {
+  const renders = [];
+  const scopes = [];
+  let refresh = null;
+  const bias = {
+    direction: "UP",
+    score: 42,
+    confidence: 68,
+    timeframes: [{ timeframe: "4h", direction: "UP", score: 55 }],
+    reasons: ["4h structure: BOS up"]
+  };
+  const controller = new MarketMetricsController({
+    symbol: "XAUUSD",
+    timeframes: () => ["15m"],
+    cards: { render: (state) => renders.push(state) },
+    fetchRsi: async () => [],
+    fetchMarketBias: async ({ symbol }) => ({ ...bias, symbol }),
+    scheduleRefresh: (options) => {
+      refresh = options.refresh;
+      return () => {};
+    },
+    guardNonFatal: (scope, operation) => {
+      scopes.push(scope);
+      return operation();
+    }
+  });
+
+  await controller.loadBias();
+  assert.deepEqual(renders.at(-1).bias, { ...bias, symbol: "XAUUSD" });
+
+  controller.startRefresh();
+  await refresh();
+  assert.deepEqual(scopes, ["rsi", "range-forecast", "market-bias"]);
 });
 
 test("market metrics controller without a range fetcher keeps the card empty", async () => {

@@ -14,6 +14,7 @@ pub mod dto;
 pub mod execution_wake;
 pub mod health_api;
 pub mod loopback_guard;
+pub mod market_bias;
 pub mod monitoring_api;
 pub mod range_forecast;
 pub mod runtime;

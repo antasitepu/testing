@@ -549,6 +549,43 @@ async fn rsi_market_metrics_return_all_timeframes() {
 }
 
 #[tokio::test]
+async fn market_bias_returns_multi_timeframe_confluence_shape() {
+    let rows = (0..20)
+        .map(|index| {
+            Candle::new(
+                symbol(),
+                Timeframe::M1,
+                i64::from(index) * 60_000,
+                i64::from(index) * 60_000 + 59_999,
+                Decimal::new(4_100 + i64::from(index), 0),
+                Decimal::new(4_102 + i64::from(index), 0),
+                Decimal::new(4_098 + i64::from(index), 0),
+                Decimal::new(4_101 + i64::from(index), 0),
+            )
+            .unwrap()
+        })
+        .collect();
+    let (state, _, _) = state_with_candles(16, rows);
+    let app = api::router(state);
+
+    let (status, body) = json_response(app, "/api/v1/market-metrics/bias?symbol=XAUUSD").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["symbol"], "XAUUSD");
+    assert!(
+        ["UP", "DOWN", "NEUTRAL"].contains(&body["direction"].as_str().unwrap()),
+        "{body}"
+    );
+    assert!(body["score"].is_i64() || body["score"].is_u64());
+    assert!(body["confidence"].is_i64() || body["confidence"].is_u64());
+    let timeframes = body["timeframes"].as_array().unwrap();
+    assert_eq!(timeframes.len(), 4);
+    assert_eq!(timeframes[0]["timeframe"], "4h");
+    assert_eq!(timeframes[0]["weight"], 4);
+    assert!(timeframes[0]["factors"].is_array());
+}
+
+#[tokio::test]
 async fn range_forecast_without_a_model_says_so_instead_of_failing() {
     let (state, _, _) = state(16);
     let app = api::router(state);

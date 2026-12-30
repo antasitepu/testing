@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   MarketMetricsCards,
+  biasHeadline,
+  biasRows,
   formatEvents,
   rangeHorizon,
   rangeRows,
@@ -25,17 +27,27 @@ test("rsi rows render timeframe and numeric value only", () => {
   );
 });
 
-test("renders rsi card then range card in a compact layout", () => {
+test("renders rsi, range, then bias card in a compact layout", () => {
   const root = fakeElement("section");
   const cards = new MarketMetricsCards(root, { document: fakeDocument() });
 
   cards.render({
     timeframes: ["1m"],
     rsi: [{ timeframe: "1m", value: "42.8271" }],
-    rangeForecast: { timeframe: "15m", horizonBars: 24, range: "43.24", atrRange: "52.09" }
+    rangeForecast: { timeframe: "15m", horizonBars: 24, range: "43.24", atrRange: "52.09" },
+    bias: {
+      direction: "UP",
+      score: 42,
+      confidence: 68,
+      timeframes: [
+        { timeframe: "4h", direction: "UP", score: 55 },
+        { timeframe: "5m", direction: "DOWN", score: -12 }
+      ],
+      reasons: ["4h structure: BOS up"]
+    }
   });
 
-  assert.equal(root.children.length, 2);
+  assert.equal(root.children.length, 3);
   assert.equal(root.children[0].className, "market-metric-card");
   assert.deepEqual(
     root.children[0].children.map((row) => row.children.map((cell) => cell.textContent)),
@@ -54,6 +66,26 @@ test("renders rsi card then range card in a compact layout", () => {
       ["Event", "-"]
     ]
   );
+  assert.equal(root.children[2].className, "market-metric-card");
+  assert.deepEqual(
+    root.children[2].children.map((row) => row.children.map((cell) => cell.textContent)),
+    [
+      ["Bias", "UP +42"],
+      ["Conf", "68%"],
+      ["4H", "UP +55"],
+      ["5M", "DOWN -12"],
+      ["Top", "4h structure: BOS up"]
+    ]
+  );
+});
+
+test("bias card falls back to dashes when no bias is available", () => {
+  assert.equal(biasHeadline(null), "-");
+  assert.equal(biasHeadline({ direction: "NEUTRAL", score: 0 }), "NEUTRAL 0");
+  assert.deepEqual(biasRows(null), [
+    { label: "Conf", value: "-" },
+    { label: "Top", value: "-" }
+  ]);
 });
 
 test("range card shows the horizon, the forecast and what ATR14 expects", () => {

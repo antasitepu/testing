@@ -100,6 +100,12 @@ export function fetchRsiMetrics({ symbol, signal }) {
   return fetchJson(`/api/v1/market-metrics/rsi?${query}`, signal);
 }
 
+/** Display only: multi-timeframe confluence bias from chart areas. */
+export function fetchMarketBias({ symbol, signal }) {
+  const query = new URLSearchParams({ symbol });
+  return fetchJson(`/api/v1/market-metrics/bias?${query}`, signal);
+}
+
 /** Display only: typical high-low range of the coming bars (vol-v1 model). */
 export function fetchRangeForecast({ symbol, interval, signal }) {
   const query = new URLSearchParams({ symbol });

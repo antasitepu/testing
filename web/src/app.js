@@ -3,6 +3,7 @@ import {
   fetchCandles,
   fetchChartAreas,
   fetchMarkets,
+  fetchMarketBias,
   fetchRangeForecast,
   fetchRsiMetrics,
   fetchSupportResistance,
@@ -135,6 +136,7 @@ const marketMetrics = new MarketMetricsController({
   cards: marketMetricsCards,
   fetchRsi: fetchRsiMetrics,
   fetchRangeForecast,
+  fetchMarketBias,
   timeframe: () => timeframe.value,
   intervalMs: RSI_REFRESH_INTERVAL_MS,
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
@@ -592,6 +594,7 @@ async function bootstrap() {
   });
   await switchTimeframe(timeframe.value);
   await marketMetrics.loadRsi();
+  await errors.guard("market-bias", () => marketMetrics.loadBias());
   marketMetrics.startRefresh();
   await monitoringController.start({
     loadInitialData: async () => {

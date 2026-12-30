@@ -7,6 +7,7 @@ export class MarketMetricsController {
     cards,
     fetchRsi,
     fetchRangeForecast = null,
+    fetchMarketBias = null,
     timeframe = () => null,
     intervalMs = 60_000,
     scheduleRefresh = startMetricRefresh,
@@ -19,6 +20,7 @@ export class MarketMetricsController {
     this.cards = cards;
     this.fetchRsi = fetchRsi;
     this.fetchRangeForecast = fetchRangeForecast;
+    this.fetchMarketBias = fetchMarketBias;
     this.timeframe = timeframe;
     this.intervalMs = intervalMs;
     this.scheduleRefresh = scheduleRefresh;
@@ -27,8 +29,10 @@ export class MarketMetricsController {
     this.AbortControllerClass = AbortControllerClass;
     this.rsi = [];
     this.rangeForecast = null;
+    this.bias = null;
     this.abort = null;
     this.rangeAbort = null;
+    this.biasAbort = null;
     this.stopRefresh = null;
   }
 
@@ -36,7 +40,8 @@ export class MarketMetricsController {
     this.cards.render({
       timeframes: this.timeframes(),
       rsi: this.rsi,
-      rangeForecast: this.rangeForecast
+      rangeForecast: this.rangeForecast,
+      bias: this.bias
     });
   }
 
@@ -74,12 +79,33 @@ export class MarketMetricsController {
     this.render();
   }
 
+  async loadBias() {
+    if (!this.fetchMarketBias) {
+      return;
+    }
+    this.biasAbort?.abort();
+    const abort = new this.AbortControllerClass();
+    this.biasAbort = abort;
+    const bias = await this.fetchMarketBias({
+      symbol: this.symbol,
+      signal: abort.signal
+    });
+    if (this.biasAbort !== abort) {
+      return;
+    }
+    this.bias = bias;
+    this.render();
+  }
+
   startRefresh() {
     this.stopRefresh?.();
     this.stopRefresh = this.scheduleRefresh({
       refresh: async () => {
         await this.guardNonFatal("rsi", () => this.loadRsi());
         await this.guardNonFatal("range-forecast", () => this.loadRangeForecast());
+        if (this.fetchMarketBias) {
+          await this.guardNonFatal("market-bias", () => this.loadBias());
+        }
       },
       intervalMs: this.intervalMs,
       onError: (error) => this.reportError("rsi", error)
@@ -91,5 +117,6 @@ export class MarketMetricsController {
     this.stopRefresh = null;
     this.abort?.abort();
     this.rangeAbort?.abort();
+    this.biasAbort?.abort();
   }
 }

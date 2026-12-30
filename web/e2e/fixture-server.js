@@ -334,6 +334,22 @@ const server = http.createServer((request, response) => {
       pivotPoints: null
     });
   }
+  if (url.pathname === "/api/v1/market-metrics/bias") {
+    return json(response, {
+      symbol: "XAUUSD",
+      direction: "UP",
+      score: 42,
+      confidence: 68,
+      asOf: 1_780_000_000_000,
+      timeframes: [
+        { timeframe: "4h", direction: "UP", score: 55, weight: 4, asOf: 1_780_000_000_000, factors: [] },
+        { timeframe: "1h", direction: "UP", score: 40, weight: 3, asOf: 1_780_000_000_000, factors: [] },
+        { timeframe: "15m", direction: "DOWN", score: -12, weight: 2, asOf: 1_780_000_000_000, factors: [] },
+        { timeframe: "5m", direction: "UP", score: 20, weight: 1, asOf: 1_780_000_000_000, factors: [] }
+      ],
+      reasons: ["4h structure: BOS up", "1h supply demand: demand zone below"]
+    });
+  }
   if (url.pathname === "/api/v1/market-metrics/range-forecast") {
     return json(response, {
       symbol: "XAUUSD",

@@ -341,7 +341,11 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
     const rsiBox = await page.locator(".market-metric-card").nth(0).boundingBox();
     expect(rsiBox.y + rsiBox.height).toBeLessThanOrEqual(rangeBox.y);
     expect(Math.abs(rangeBox.x - rsiBox.x)).toBeLessThan(1);
-    await expect(page.locator(".market-metric-card")).toHaveCount(2);
+    await expect(page.locator(".market-metric-card")).toHaveCount(3);
+    const biasCard = page.locator(".market-metric-card").nth(2);
+    await expect(biasCard.locator(".market-metric-card__header")).toContainText("Bias");
+    await expect(biasCard).toContainText("UP +42");
+    await expect(biasCard).toContainText("68%");
     if (viewport.width <= 480) {
       const toolbar = page.locator("#drawer-controls");
       const toolbarBox = await toolbar.boundingBox();

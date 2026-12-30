@@ -7,17 +7,54 @@ export class MarketMetricsCards {
     this.root.setAttribute("aria-label", "Market metrics");
   }
 
-  render({ timeframes = [], rsi = [], rangeForecast = null }) {
-    const signature = JSON.stringify({ timeframes, rsi, rangeForecast });
+  render({ timeframes = [], rsi = [], rangeForecast = null, bias = null }) {
+    const signature = JSON.stringify({ timeframes, rsi, rangeForecast, bias });
     if (signature === this.lastRenderSignature) {
       return;
     }
     this.lastRenderSignature = signature;
     this.root.replaceChildren(
       metricCard(this.document, "TF", "RSI", rsiRows({ timeframes, rsi })),
-      metricCard(this.document, "Range", rangeHorizon(rangeForecast), rangeRows(rangeForecast))
+      metricCard(this.document, "Range", rangeHorizon(rangeForecast), rangeRows(rangeForecast)),
+      metricCard(this.document, "Bias", biasHeadline(bias), biasRows(bias))
     );
   }
+}
+
+export function biasHeadline(bias) {
+  if (!bias || !bias.direction) {
+    return "-";
+  }
+  const score = numberValue(bias.score);
+  if (score === null) {
+    return String(bias.direction);
+  }
+  const rounded = Math.round(score);
+  return `${bias.direction} ${rounded > 0 ? "+" : ""}${rounded}`;
+}
+
+export function biasRows(bias) {
+  const confidence = numberValue(bias?.confidence);
+  const rows = [
+    {
+      label: "Conf",
+      value: confidence === null ? "-" : `${Math.round(confidence)}%`
+    }
+  ];
+  for (const item of Array.isArray(bias?.timeframes) ? bias.timeframes : []) {
+    const score = numberValue(item.score);
+    const rounded = score === null ? null : Math.round(score);
+    const signed = rounded === null ? "" : `${rounded > 0 ? "+" : ""}${rounded}`;
+    rows.push({
+      label: String(item.timeframe ?? "").toUpperCase(),
+      value: [item.direction, signed].filter(Boolean).join(" ") || "-"
+    });
+  }
+  const top = Array.isArray(bias?.reasons) && bias.reasons.length > 0
+    ? String(bias.reasons[0])
+    : "-";
+  rows.push({ label: "Top", value: top });
+  return rows;
 }
 
 export function rsiRows({ timeframes = [], rsi = [] }) {
