@@ -216,8 +216,7 @@ test("chart areas controller toggles persist and only loads when visible", async
   assert.equal(renders, 1);
 
   buttons.fvg.click();
-  await controller.whenIdle?.();
-  await Promise.resolve();
+  await controller.whenIdle();
   await Promise.resolve();
   assert.equal(buttons.fvg.dataset.active, "true");
   assert.equal(storage.getItem("gold-monitoring.chartAreas.fvg"), "true");

@@ -51,6 +51,10 @@ export class ChartAreasController {
     this.renderControls();
   }
 
+  whenIdle() {
+    return this.pending;
+  }
+
   toggle(layer) {
     this.visible[layer.key] = !this.visible[layer.key];
     writeStorageItem(this.storage, layer.storageKey, String(this.visible[layer.key]));

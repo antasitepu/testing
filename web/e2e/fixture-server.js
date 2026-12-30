@@ -241,13 +241,43 @@ const server = http.createServer((request, response) => {
     return json(response, []);
   }
   if (url.pathname === "/api/v1/chart-areas") {
+    const interval = url.searchParams.get("interval") ?? "1m";
+    const duration = durations[interval] ?? durations["1m"];
+    const anchor = baseTime + 3100 * duration;
     return json(response, {
       symbol: "XAUUSD",
-      timeframe: "15m",
-      fairValueGaps: [],
-      liquidityPools: [],
+      timeframe: interval,
+      fairValueGaps: [
+        {
+          id: "fixture-fvg",
+          direction: "BULLISH",
+          low: "4110.00",
+          high: "4115.00",
+          startTime: anchor,
+          confirmedAt: anchor + duration
+        }
+      ],
+      liquidityPools: [
+        {
+          id: "fixture-liquidity",
+          side: "BUY_SIDE",
+          level: "4140.00",
+          lowerBound: "4139.50",
+          upperBound: "4140.50",
+          confirmedAt: anchor + duration
+        }
+      ],
       liquiditySweeps: [],
-      structureEvents: [],
+      structureEvents: [
+        {
+          id: "fixture-structure",
+          kind: "BOS",
+          direction: "BUY",
+          level: "4130.00",
+          candleOpenTime: anchor + duration,
+          confirmedAt: anchor + 2 * duration
+        }
+      ],
       rsiDivergences: [],
       sessionRanges: [],
       candlestickPatterns: [],

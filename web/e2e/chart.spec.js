@@ -179,6 +179,65 @@ test("desktop chart supports live update, timeframe switch, and paging", async (
   });
 });
 
+test("areas menu toggles chart layers, closes properly, and persists", async ({
+  page,
+  request
+}) => {
+  await page.goto("/");
+  await expect(page.locator("#live-status")).toHaveText("READY");
+  const areasButton = page.locator("#chart-areas-toggle");
+  const menu = page.locator("#chart-areas-menu");
+  const fvg = page.locator("#chart-fvg-toggle");
+  const fvgZones = page.locator(
+    '.chart-price-zone[data-zone-source="chart-fvg"]'
+  );
+
+  await expect(menu).toBeHidden();
+  await areasButton.click();
+  await expect(menu).toBeVisible();
+  await expect(areasButton).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(areasButton).toHaveAttribute("aria-expanded", "false");
+
+  await areasButton.click();
+  await fvg.click();
+  await expect(fvg).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("gold-monitoring.chartAreas.fvg"))
+    )
+    .toBe("true");
+  await expect(fvgZones).toHaveCount(1);
+  await expect
+    .poll(async () => {
+      const requests = await fixtureRequests(request);
+      return requests.some(
+        (item) =>
+          item.path === "/api/v1/chart-areas" && item.interval === "1m"
+      );
+    })
+    .toBe(true);
+
+  await page.mouse.click(200, 600);
+  await expect(menu).toBeHidden();
+  await expect(fvg).toHaveAttribute("aria-pressed", "true");
+
+  await page.reload();
+  await expect(page.locator("#live-status")).toHaveText("READY");
+  await areasButton.click();
+  await expect(fvg).toHaveAttribute("aria-pressed", "true");
+  await expect(fvgZones).toHaveCount(1);
+  await fvg.click();
+  await expect(fvg).toHaveAttribute("aria-pressed", "false");
+  await expect(fvgZones).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("gold-monitoring.chartAreas.fvg"))
+    )
+    .toBe("false");
+});
+
 test("mobile chart fills viewport without control overflow", async ({
   page
 }) => {

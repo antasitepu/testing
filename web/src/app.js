@@ -245,9 +245,11 @@ chartAreasButton.className = "chart-toggle";
 chartAreasButton.title = "Chart areas";
 chartAreasButton.textContent = "Areas";
 chartAreasButton.setAttribute("aria-expanded", "false");
+chartAreasButton.setAttribute("aria-controls", "chart-areas-menu");
 chartAreasPanel.id = "chart-areas-menu";
 chartAreasPanel.className = "chart-areas-menu";
 chartAreasPanel.hidden = true;
+chartAreasPanel.setAttribute("role", "group");
 chartAreasPanel.setAttribute("aria-label", "Chart areas");
 configureChartAreaButton(
   chartAreaPatternButton,
@@ -284,11 +286,32 @@ chartAreasPanel.append(
   chartAreaFibonacciButton,
   chartAreaPivotButton
 );
+function setChartAreasMenuOpen(open) {
+  chartAreasPanel.hidden = !open;
+  chartAreasButton.setAttribute("aria-expanded", String(open));
+  chartAreasButton.dataset.active = String(open);
+}
+function dismissChartAreasMenu(event) {
+  if (chartAreasPanel.hidden) {
+    return;
+  }
+  if (chartAreasPanel.contains(event.target) || chartAreasButton.contains(event.target)) {
+    return;
+  }
+  setChartAreasMenuOpen(false);
+}
+function closeChartAreasMenuOnEscape(event) {
+  if (event.key !== "Escape" || chartAreasPanel.hidden) {
+    return;
+  }
+  setChartAreasMenuOpen(false);
+  chartAreasButton.focus();
+}
 chartAreasButton.addEventListener("click", () => {
-  chartAreasPanel.hidden = !chartAreasPanel.hidden;
-  chartAreasButton.setAttribute("aria-expanded", String(!chartAreasPanel.hidden));
-  chartAreasButton.dataset.active = String(!chartAreasPanel.hidden);
+  setChartAreasMenuOpen(chartAreasPanel.hidden);
 });
+document.addEventListener("pointerdown", dismissChartAreasMenu);
+document.addEventListener("keydown", closeChartAreasMenuOnEscape);
 chartCardsButton.type = "button";
 chartCardsButton.id = "chart-cards-toggle";
 chartCardsButton.className = "chart-toggle";
@@ -679,6 +702,8 @@ ensureSignedIn({ document, api: authApi })
     renderStatus("DEGRADED");
   });
 window.addEventListener("beforeunload", () => {
+  document.removeEventListener("pointerdown", dismissChartAreasMenu);
+  document.removeEventListener("keydown", closeChartAreasMenuOnEscape);
   monitoringController.stop();
   chartCardsVisibility.teardown();
   drawers.teardown();
