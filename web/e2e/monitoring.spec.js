@@ -92,6 +92,15 @@ test("removed panels stay absent and all plan overlays remain visible by default
   await expect(
     page.locator('.chart-price-zone[data-zone-id="signal:signal-TREND_BREAKOUT:group"]')
   ).toHaveCount(1);
+  await expect(
+    page.locator('.chart-price-zone[data-zone-id="signal:signal-SESSION_BREAKOUT:group"]')
+  ).toHaveCount(1);
+  await page.locator('.timeframe-overlays__row[data-timeframe="5m"]').click();
+  for (const plan of ["SMC", "QUASIMODO", "MEAN_REVERSION", "VOLATILITY_SQUEEZE"]) {
+    await expect(
+      page.locator(`.chart-price-zone[data-zone-id="signal:signal-${plan}:group"]`)
+    ).toHaveCount(1);
+  }
 });
 
 test("runner overlays reconcile after TP1 on desktop and mobile without overlap", async ({

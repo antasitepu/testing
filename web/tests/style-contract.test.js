@@ -15,7 +15,7 @@ test("frontend entrypoint carries the latest cache token", () => {
   assert.match(html, /src="\/src\/app\.js\?v=11"/);
 });
 
-test("toast and open drawers do not occupy the overlay label rail", () => {
+test("toast does not occupy the overlay label rail", () => {
   for (const file of cssFiles) {
     const css = normalizeCss(readFileSync(file, "utf8"));
 
@@ -23,11 +23,6 @@ test("toast and open drawers do not occupy the overlay label rail", () => {
       css.includes("#notification-region{right:auto") &&
         css.includes("left:max(10px,env(safe-area-inset-left))"),
       `${file} must keep notifications away from the right label rail`
-    );
-    assert(
-      css.includes(":has(.side-drawer[data-open=true])") &&
-        css.includes(".chart-label-rail{display:none"),
-      `${file} must hide the label rail while a side drawer owns that space`
     );
   }
 });
@@ -100,9 +95,9 @@ test("left cards use the same normal width", () => {
     );
     assert(
       normalized.includes(
-        ".timeframe-overlays,.decision-card,.market-metric-card{width:min(var(--chart-left-card-normal-width),100%)"
+        ".timeframe-overlays,.market-metric-card{width:min(var(--chart-left-card-normal-width),100%)"
       ),
-      `${file} must apply the shared normal width to overlay, decision and metric cards`
+      `${file} must apply the shared normal width to overlay and metric cards`
     );
     const marketMetrics = normalized.match(/\.market-metrics\{[^}]*\}/)?.[0] ?? "";
     assert(
@@ -111,14 +106,6 @@ test("left cards use the same normal width", () => {
           "width:min(var(--chart-left-card-normal-width),100%)"
         ),
       `${file} must size the metric stack to the shared left-card width`
-    );
-    assert(
-      normalized.includes(".decision-card__header{grid-template-columns:1fr"),
-      `${file} must render Decision header without a visible timeframe column`
-    );
-    assert(
-      normalized.includes(".decision-card__row{grid-template-columns:1fr"),
-      `${file} must stack decision row content inside the shared card width`
     );
   }
 });

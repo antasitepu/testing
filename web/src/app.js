@@ -22,7 +22,7 @@ import {
   fetchMonitoringSnapshot,
   openMonitoringStream
 } from "./monitoring-api.js";
-import { MonitoringStore, chartCardTimeframes } from "./monitoring-store.js";
+import { MonitoringStore } from "./monitoring-store.js";
 import { MarketMetricsCards } from "./market-metrics-card.js";
 import { MonitoringController } from "./monitoring-controller.js";
 import { NonFatalErrorReporter } from "./non-fatal-errors.js";
@@ -357,7 +357,7 @@ const monitoringController = new MonitoringController({
 function renderMonitoringUi() {
   const state = monitoringUiState();
   timeframeOverlayCard.render({
-    timeframes: chartMetricTimeframes(),
+    timeframes: [...marketTimeframes],
     overlays: state.overlays,
     currentTimeframe: timeframe.value
   });
@@ -384,9 +384,7 @@ function monitoringUiState() {
       recommendations,
       virtualTrades,
       visibility: {}
-    }),
-    summaries: monitoring.summaries,
-    health: monitoring.health
+    })
   };
 }
 
@@ -411,10 +409,6 @@ function showNotification(message) {
 
 function renderOverlayStatus(message) {
   renderOutputMessage(overlayStatusRegion, message);
-}
-
-function chartMetricTimeframes() {
-  return chartCardTimeframes(marketTimeframes);
 }
 
 async function bootstrap() {
@@ -467,7 +461,7 @@ function mountAccount(session) {
   });
   const accountButton = document.createElement("button");
   accountButton.type = "button";
-  accountButton.className = "drawer-toggle";
+  accountButton.className = "chart-toggle";
   accountButton.title = "Account";
   accountButton.textContent = "Account";
   accountButton.addEventListener("click", () => panel.open());

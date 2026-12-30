@@ -27,7 +27,6 @@ test("monitoring controller preserves bootstrap order and active-timeframe notif
       markReconnected: (cursor) => [`reconnected:${cursor}`],
       markOffline: (cursor) => calls.push(`offline:${cursor}`)
     },
-    replay: { recordLiveStoreUpdate: (event) => calls.push(`replay:${event.cursor}`) },
     fetchSnapshot: async () => ({ latestCursor: 10 }),
     openStream: (cursor, handlers) => {
       calls.push(`open:${cursor}`);
@@ -57,20 +56,19 @@ test("monitoring controller preserves bootstrap order and active-timeframe notif
   calls.length = 0;
   streamHandlers.onEvent({ cursor: 11, payload: { timeframe: "5m" } });
   await Promise.resolve();
-  assert.deepEqual(calls, ["replay:11", "apply:11", "render"]);
+  assert.deepEqual(calls, ["apply:11", "render"]);
 
   calls.length = 0;
   streamHandlers.onEvent({ cursor: 12, payload: { timeframe: "1m" } });
   await Promise.resolve();
   assert.deepEqual(calls, [
     "notify:event:12",
-    "replay:12",
     "apply:12",
     "render"
   ]);
 });
 
-test("monitoring controller does not notify or replay foreign-symbol events", () => {
+test("monitoring controller does not notify foreign-symbol events", () => {
   const calls = [];
   const controller = new MonitoringController({
     store: {
@@ -91,7 +89,6 @@ test("monitoring controller does not notify or replay foreign-symbol events", ()
       markReconnected: () => [],
       markOffline() {}
     },
-    replay: { recordLiveStoreUpdate: (event) => calls.push(`replay:${event.cursor}`) },
     symbol: "XAUUSD",
     fetchSnapshot: async () => ({ latestCursor: 10 }),
     openStream: () => ({ close() {} }),
@@ -138,7 +135,6 @@ test("monitoring controller refreshes snapshot after cursor resync before render
       markReconnected: (cursor) => [`reconnected:${cursor}`],
       markOffline() {}
     },
-    replay: { recordLiveStoreUpdate() {} },
     fetchSnapshot: async () => ({ latestCursor: snapshotCursor }),
     openStream: (cursor, handlers) => {
       calls.push(`open:${cursor}`);

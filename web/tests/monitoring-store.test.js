@@ -1,14 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  fetchScalpingDashboard,
   fetchMonitoringSnapshot,
-  fetchVirtualTrade,
-  fetchVirtualTrades,
   openMonitoringStream
 } from "../src/monitoring-api.js";
-import { MonitoringStore, PLAN_KEYS, chartCardTimeframes } from "../src/monitoring-store.js";
-import { activeOverlayCount } from "../src/active-overlays.js";
+import { MonitoringStore } from "../src/monitoring-store.js";
+import { buildPlanOverlays } from "../src/plan-overlay-projection.js";
 import { activeOverlayRows } from "../src/timeframe-overlay-card.js";
 
 test("monitoring API validates responses and preserves decimal strings", async (context) => {
@@ -31,90 +28,6 @@ test("monitoring API validates responses and preserves decimal strings", async (
 
   globalThis.fetch = async () => Response.json({ recommendations: [] });
   await assert.rejects(fetchMonitoringSnapshot(), /Invalid monitoring snapshot/);
-});
-
-test("scalping dashboard API encodes query and validates dashboard response", async (context) => {
-  const originalFetch = globalThis.fetch;
-  context.after(() => {
-    globalThis.fetch = originalFetch;
-  });
-  let request;
-  globalThis.fetch = async (url, options) => {
-    request = { url, options };
-    return Response.json({
-      symbol: "XAUUSD",
-      mode: "SCALPING",
-      timeframes: ["1m", "5m", "15m"],
-      report: { totalProfiles: 18, lockedProfiles: 18, baselineProfiles: 0, rows: [] },
-      journal: { latestCursor: 10, events: [] },
-      debug: { rejectedCandidates: [] },
-      audit: { rows: [] }
-    });
-  };
-  const controller = new AbortController();
-
-  const result = await fetchScalpingDashboard({ symbol: "XAUUSD", signal: controller.signal });
-
-  assert.equal(request.url, "/api/v1/runtime/scalping-dashboard?symbol=XAUUSD");
-  assert.equal(request.options.signal, controller.signal);
-  assert.equal(result.report.lockedProfiles, 18);
-  assert.deepEqual(result.debug.rejectedCandidates, []);
-
-  globalThis.fetch = async () => Response.json({
-    symbol: "XAUUSD",
-    mode: "SCALPING",
-    timeframes: ["1m", "5m", "15m"],
-    report: { totalProfiles: 18, lockedProfiles: 18, baselineProfiles: 0, rows: [] },
-    journal: { latestCursor: 10, events: [] },
-    audit: { rows: [] }
-  });
-  await assert.rejects(fetchScalpingDashboard({ symbol: "XAUUSD" }), /Invalid scalping dashboard/);
-
-  globalThis.fetch = async () => Response.json({ mode: "SCALPING" });
-  await assert.rejects(fetchScalpingDashboard({ symbol: "XAUUSD" }), /Invalid scalping dashboard/);
-});
-
-test("chart overlay and RSI cards keep every available market timeframe", () => {
-  assert.deepEqual(
-    chartCardTimeframes(["1m", "5m", "15m", "30m", "1h", "4h", "1d"]),
-    ["1m", "5m", "15m", "30m", "1h", "4h", "1d"]
-  );
-});
-
-test("virtual trade API encodes query and validates detail", async (context) => {
-  const originalFetch = globalThis.fetch;
-  context.after(() => {
-    globalThis.fetch = originalFetch;
-  });
-  const urls = [];
-  globalThis.fetch = async (url) => {
-    urls.push(url);
-    if (url.startsWith("/api/v1/virtual-trades?")) {
-      return Response.json({ items: [], nextCursor: null });
-    }
-    return Response.json({
-      trade: { virtualTradeId: "trade-1" },
-      events: [],
-      signal: {},
-      candleWindow: { start: 1, end: 2 }
-    });
-  };
-
-  await fetchVirtualTrades({
-    symbol: "XAUUSD",
-    plan: "ICT",
-    interval: "1m",
-    direction: "BUY",
-    cursor: 10,
-    limit: 25
-  });
-  await fetchVirtualTrade("trade-1");
-
-  assert.equal(
-    urls[0],
-    "/api/v1/virtual-trades?symbol=XAUUSD&plan=ICT&interval=1m&direction=BUY&cursor=10&limit=25"
-  );
-  assert.equal(urls[1], "/api/v1/virtual-trades/trade-1");
 });
 
 test("monitoring stream wires EventSource handlers and can close", () => {
@@ -187,6 +100,21 @@ test("store replaces snapshot, dedupes cursor, ignores stale stream events, and 
   assert.equal(store.needsResync, true);
 });
 
+test("store advances cursor for non-overlay events without triggering a render", () => {
+  const store = new MonitoringStore({ storage: memoryStorage() });
+  store.replaceSnapshot(snapshot());
+
+  assert.equal(
+    store.applyEvent({
+      cursor: 8,
+      type: "health",
+      payload: { symbol: "XAUUSD", health: "LIVE" }
+    }),
+    false
+  );
+  assert.equal(store.latestCursor, 8);
+});
+
 test("terminal recommendation events remove active recommendation from store", () => {
   const store = new MonitoringStore({ storage: memoryStorage() });
   store.replaceSnapshot(snapshot());
@@ -203,11 +131,9 @@ test("terminal recommendation events remove active recommendation from store", (
 test("stream recommendation events update timeframe overlay rows without snapshot refresh", () => {
   const store = new MonitoringStore({ storage: memoryStorage() });
   store.replaceSnapshot({
+    ...snapshot(),
     recommendations: [],
-    virtualTrades: [],
-    summaries: [],
-    health: { XAUUSD: "LIVE" },
-    latestCursor: 7
+    virtualTrades: []
   });
 
   store.applyEvent({
@@ -225,8 +151,7 @@ test("stream recommendation events update timeframe overlay rows without snapsho
     activeOverlayRows({
       timeframes: ["1m", "5m"],
       recommendations: [...store.recommendations.values()],
-      virtualTrades: [...store.virtualTrades.values()],
-      visibility: store.visibility
+      virtualTrades: [...store.virtualTrades.values()]
     }),
     [
       { timeframe: "1m", label: "qm - sell" },
@@ -271,7 +196,7 @@ test("virtual trade realtime events merge and remove active overlays", () => {
   assert.equal(store.virtualTrades.has("trade-1"), false);
 });
 
-test("partial fill and later management events update the trade and monitoring log", () => {
+test("partial fill and later management events update the trade before close", () => {
   const store = new MonitoringStore({ storage: memoryStorage() });
   store.replaceSnapshot({
     ...snapshot(),
@@ -288,22 +213,33 @@ test("partial fill and later management events update the trade and monitoring l
     }]
   });
 
-  for (const event of [
-    { cursor: 8, type: "virtual-trade-partial-target-filled", payload: { virtualTradeId: "trade-1", timeframe: "1m", tp1Filled: true, positionStage: "RUNNER" } },
-    { cursor: 9, type: "virtual-trade-stop-moved", payload: { virtualTradeId: "trade-1", timeframe: "1m", activeStop: "4105" } },
-    { cursor: 10, type: "virtual-trade-target-moved", payload: { virtualTradeId: "trade-1", timeframe: "1m", tp2Zone: { low: "4150", high: "4152" } } },
-    { cursor: 11, type: "virtual-trade-closed", payload: { virtualTradeId: "trade-1", timeframe: "1m", tradeState: "CLOSED", exitReason: "TARGET" } }
-  ]) {
-    store.applyEvent(event);
-  }
+  store.applyEvent({
+    cursor: 8,
+    type: "virtual-trade-partial-target-filled",
+    payload: { virtualTradeId: "trade-1", timeframe: "1m", tp1Filled: true, positionStage: "RUNNER" }
+  });
+  assert.equal(store.virtualTrades.get("trade-1").tp1Filled, true);
+  assert.equal(store.virtualTrades.get("trade-1").positionStage, "RUNNER");
 
+  store.applyEvent({
+    cursor: 9,
+    type: "virtual-trade-stop-moved",
+    payload: { virtualTradeId: "trade-1", timeframe: "1m", activeStop: "4105" }
+  });
+  store.applyEvent({
+    cursor: 10,
+    type: "virtual-trade-target-moved",
+    payload: { virtualTradeId: "trade-1", timeframe: "1m", tp2Zone: { low: "4150", high: "4152" } }
+  });
+  assert.equal(store.virtualTrades.get("trade-1").activeStop, "4105");
+  assert.deepEqual(store.virtualTrades.get("trade-1").tp2Zone, { low: "4150", high: "4152" });
+
+  store.applyEvent({
+    cursor: 11,
+    type: "virtual-trade-closed",
+    payload: { virtualTradeId: "trade-1", timeframe: "1m", tradeState: "CLOSED", exitReason: "TARGET" }
+  });
   assert.equal(store.virtualTrades.has("trade-1"), false);
-  assert.deepEqual(store.events.map((event) => event.type), [
-    "virtual-trade-partial-target-filled",
-    "virtual-trade-stop-moved",
-    "virtual-trade-target-moved",
-    "virtual-trade-closed"
-  ]);
 });
 
 test("terminal and reverse events immediately update active overlay count", () => {
@@ -327,14 +263,14 @@ test("terminal and reverse events immediately update active overlay count", () =
     latestCursor: 7
   });
 
-  assert.equal(activeStoreOverlayCount(store, "1m"), "2");
+  assert.equal(activeStoreOverlayCount(store, "1m"), 2);
 
   store.applyEvent({
     cursor: 8,
     type: "virtual-trade-closed",
     payload: { virtualTradeId: "trade-1", signalId: "signal-1", timeframe: "1m", tradeState: "CLOSED" }
   });
-  assert.equal(activeStoreOverlayCount(store, "1m"), "1");
+  assert.equal(activeStoreOverlayCount(store, "1m"), 1);
 
   store.applyEvent({
     cursor: 9,
@@ -352,22 +288,7 @@ test("terminal and reverse events immediately update active overlay count", () =
 
   assert.equal(store.recommendations.has("signal-2"), false);
   assert.equal(store.virtualTrades.has("trade-1"), false);
-  assert.equal(activeStoreOverlayCount(store, "1m"), "1");
-});
-
-test("visibility defaults true, persists locally, and does not call backend", () => {
-  const storage = memoryStorage();
-  const store = new MonitoringStore({ storage });
-  assert.deepEqual(
-    PLAN_KEYS.map((plan) => store.isVisible(plan)),
-    [true, true, true, true, true, true, true, true]
-  );
-
-  store.setVisibility("ICT", false);
-  const restored = new MonitoringStore({ storage });
-
-  assert.equal(restored.isVisible("ICT"), false);
-  assert.equal(storage.fetchCalls, 0);
+  assert.equal(activeStoreOverlayCount(store, "1m"), 1);
 });
 
 test("monitoring store keeps only the active symbol and advances foreign cursors", () => {
@@ -391,8 +312,6 @@ test("monitoring store keeps only the active symbol and advances foreign cursors
 
   assert.deepEqual([...store.recommendations.keys()], ["usd-rec"]);
   assert.deepEqual([...store.virtualTrades.keys()], ["usd-trade"]);
-  assert.deepEqual(store.summaries, [{ symbol: "XAUUSD", plan: "ICT" }]);
-  assert.deepEqual([...store.health.keys()], ["XAUUSD"]);
 
   assert.equal(
     store.applyEvent({
@@ -415,22 +334,7 @@ test("monitoring store keeps only the active symbol and advances foreign cursors
   assert.equal(store.recommendations.has("usd-rec-2"), true);
 });
 
-test("unread selection and frontend connection stale are independent from backend health", () => {
-  const store = new MonitoringStore({ storage: memoryStorage() });
-  store.replaceSnapshot(snapshot());
-  store.applyEvent({ cursor: 8, type: "health", payload: { symbol: "XAUUSD", health: "LIVE" } });
-
-  store.setConnectionState("STALE");
-  store.select("trade-1");
-  store.markSeen();
-
-  assert.equal(store.connectionState, "STALE");
-  assert.equal(store.health.get("XAUUSD"), "LIVE");
-  assert.equal(store.selectedId, "trade-1");
-  assert.equal(store.unreadCount, 0);
-});
-
-test("storage write failures keep snapshot, stream events, and visibility in memory", () => {
+test("storage write failures keep snapshot and stream events in memory", () => {
   const storage = {
     getItem: () => null,
     setItem() {
@@ -449,8 +353,6 @@ test("storage write failures keep snapshot, stream events, and visibility in mem
   );
   assert.equal(store.latestCursor, 8);
   assert.equal(store.recommendations.has("signal-2"), true);
-  assert.doesNotThrow(() => store.setVisibility("ICT", false));
-  assert.equal(store.isVisible("ICT"), false);
 });
 
 test("blocked localStorage access falls back to in-memory store state", (context) => {
@@ -484,7 +386,6 @@ test("blocked localStorage access falls back to in-memory store state", (context
     }
   });
   assert.equal(blockedReads.latestCursor, 0);
-  assert.equal(blockedReads.isVisible("ICT"), true);
 });
 
 function snapshot() {
@@ -497,23 +398,9 @@ function snapshot() {
   };
 }
 
-function scalpingSnapshot(snapshotId) {
-  return {
-    snapshotId,
-    symbol: "XAUUSD",
-    mode: "SCALPING",
-    timeframes: ["1m", "5m", "15m"],
-    report: { lockedProfiles: 18, totalProfiles: 18, rows: [] },
-    journal: { latestCursor: 10, events: [] },
-    audit: { rows: [] },
-    createdAtMs: 1_782_360_000_000
-  };
-}
-
 function memoryStorage() {
   const values = new Map();
   return {
-    fetchCalls: 0,
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
     removeItem: (key) => values.delete(key)
@@ -521,8 +408,8 @@ function memoryStorage() {
 }
 
 function activeStoreOverlayCount(store, timeframe) {
-  return activeOverlayCount({
+  return buildPlanOverlays({
     recommendations: [...store.recommendations.values()],
     virtualTrades: [...store.virtualTrades.values()]
-  }, timeframe, store.visibility);
+  }).filter((overlay) => overlay.timeframe === timeframe).length;
 }

@@ -1,18 +1,17 @@
 import { defaultStorage, readStorageItem, writeStorageItem } from "./browser-storage.js";
 
-export const PLAN_KEYS = Object.freeze([
-  "ICT",
-  "SMC",
-  "RSI",
-  "QUASIMODO",
-  "TREND_BREAKOUT",
-  "MEAN_REVERSION",
-  "SESSION_BREAKOUT",
-  "VOLATILITY_SQUEEZE"
-]);
-
-const VISIBILITY_KEY = "gold-monitoring.plan-visibility";
 const CURSOR_KEY = "gold-monitoring.monitoring-cursor";
+const OVERLAY_EVENT_TYPES = new Set([
+  "recommendation-opened",
+  "recommendation-expired",
+  "recommendation-invalidated",
+  "virtual-trade-opened",
+  "virtual-trade-partial-target-filled",
+  "virtual-trade-stop-moved",
+  "virtual-trade-target-moved",
+  "virtual-trade-closed",
+  "virtual-trade-reversed"
+]);
 
 export class MonitoringStore {
   constructor({ storage = defaultStorage(), symbol = null } = {}) {
@@ -20,13 +19,7 @@ export class MonitoringStore {
     this.symbol = symbol;
     this.recommendations = new Map();
     this.virtualTrades = new Map();
-    this.summaries = [];
-    this.health = new Map();
-    this.events = [];
     this.latestCursor = readCursor(storage);
-    this.visibility = readVisibility(storage);
-    this.unreadCount = 0;
-    this.selectedId = null;
     this.connectionState = "CONNECTING";
     this.needsResync = false;
   }
@@ -40,10 +33,6 @@ export class MonitoringStore {
     this.virtualTrades = indexBy(
       snapshot.virtualTrades.filter(matches),
       "virtualTradeId"
-    );
-    this.summaries = [...snapshot.summaries].filter(matches);
-    this.health = new Map(
-      Object.entries(snapshot.health).filter(([symbol]) => this.matchesSymbol(symbol))
     );
     this.latestCursor = snapshot.latestCursor;
     this.needsResync = false;
@@ -66,38 +55,19 @@ export class MonitoringStore {
       persistCursor(this.storage, this.latestCursor);
       return false;
     }
-    applyPayload(this, event);
-    if (isTradeLifecycleEvent(event.type)) {
-      this.events = [...this.events, event].slice(-100);
+    if (!OVERLAY_EVENT_TYPES.has(event.type)) {
+      this.latestCursor = event.cursor;
+      persistCursor(this.storage, this.latestCursor);
+      return false;
     }
+    applyPayload(this, event);
     this.latestCursor = event.cursor;
-    this.unreadCount += 1;
     persistCursor(this.storage, this.latestCursor);
     return true;
   }
 
   matchesSymbol(symbol) {
     return !this.symbol || !symbol || symbol === this.symbol;
-  }
-
-  setVisibility(plan, visible) {
-    if (!PLAN_KEYS.includes(plan)) {
-      throw new Error(`Unknown plan ${plan}`);
-    }
-    this.visibility[plan] = Boolean(visible);
-    writeStorageItem(this.storage, VISIBILITY_KEY, JSON.stringify(this.visibility));
-  }
-
-  isVisible(plan) {
-    return this.visibility[plan] !== false;
-  }
-
-  select(entityId) {
-    this.selectedId = entityId;
-  }
-
-  markSeen() {
-    this.unreadCount = 0;
   }
 
   setConnectionState(state) {
@@ -107,9 +77,6 @@ export class MonitoringStore {
 
 function applyPayload(store, event) {
   const payload = event.payload || {};
-  if (payload.symbol && payload.health) {
-    store.health.set(payload.symbol, payload.health);
-  }
   if (event.type === "virtual-trade-closed") {
     deleteVirtualTrade(store, payload);
     if (payload.signalId) {
@@ -150,13 +117,6 @@ function applyPayload(store, event) {
   }
 }
 
-function isTradeLifecycleEvent(type) {
-  return type === "virtual-trade-partial-target-filled" ||
-    type === "virtual-trade-stop-moved" ||
-    type === "virtual-trade-target-moved" ||
-    type === "virtual-trade-closed";
-}
-
 function mergeVirtualTrade(store, payload) {
   if (!payload.virtualTradeId) {
     return;
@@ -183,21 +143,6 @@ function indexBy(items, key) {
   return new Map(items.filter((item) => item?.[key]).map((item) => [item[key], item]));
 }
 
-function readVisibility(storage) {
-  const fallback = Object.fromEntries(PLAN_KEYS.map((plan) => [plan, true]));
-  try {
-    const parsed = JSON.parse(storage?.getItem?.(VISIBILITY_KEY) || "null");
-    if (!parsed || typeof parsed !== "object") {
-      return fallback;
-    }
-    return { ...fallback, ...Object.fromEntries(
-      PLAN_KEYS.map((plan) => [plan, parsed[plan] !== false])
-    ) };
-  } catch {
-    return fallback;
-  }
-}
-
 function readCursor(storage) {
   const value = Number(readStorageItem(storage, CURSOR_KEY) || 0);
   return Number.isInteger(value) && value >= 0 ? value : 0;
@@ -205,8 +150,4 @@ function readCursor(storage) {
 
 function persistCursor(storage, cursor) {
   writeStorageItem(storage, CURSOR_KEY, String(cursor));
-}
-
-export function chartCardTimeframes(timeframes) {
-  return [...timeframes];
 }

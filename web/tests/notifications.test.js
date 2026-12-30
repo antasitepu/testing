@@ -4,7 +4,6 @@ import {
   NotificationCenter,
   notificationMessage
 } from "../src/notifications.js";
-import { MonitoringStore } from "../src/monitoring-store.js";
 
 test("notification messages cover triggered, terminal, and expired events", () => {
   assert.equal(notificationMessage(event("virtual-trade-opened")), "Virtual trade triggered");
@@ -50,24 +49,6 @@ test("notification center dedupes cursors and does not replay every old toast af
   assert.deepEqual(center.accept(event("virtual-trade-opened", {}, 9)), []);
 });
 
-test("markSeen resets the store unread count", () => {
-  const store = new MonitoringStore({ storage: memoryStorage() });
-  store.replaceSnapshot({ recommendations: [], virtualTrades: [], summaries: [], health: {}, latestCursor: 7 });
-  store.applyEvent(event("virtual-trade-opened", { virtualTradeId: "trade-1" }, 8));
-
-  assert.equal(store.unreadCount, 1);
-  store.markSeen();
-  assert.equal(store.unreadCount, 0);
-});
-
 function event(type, payload = {}, cursor = 1) {
   return { cursor, type, payload };
-}
-
-function memoryStorage() {
-  const values = new Map();
-  return {
-    getItem: (key) => values.get(key) ?? null,
-    setItem: (key, value) => values.set(key, value)
-  };
 }

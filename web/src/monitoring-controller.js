@@ -5,7 +5,6 @@ export class MonitoringController {
   constructor({
     store,
     notifications,
-    replay = null,
     symbol = null,
     fetchSnapshot,
     openStream,
@@ -22,7 +21,6 @@ export class MonitoringController {
   }) {
     this.store = store;
     this.notifications = notifications;
-    this.replay = replay;
     this.symbol = symbol;
     this.fetchSnapshot = fetchSnapshot;
     this.openStream = openStream;
@@ -64,9 +62,6 @@ export class MonitoringController {
     const messages = belongsToSymbol ? this.notifications.accept(event) : [];
     if (belongsToSymbol && this.eventBelongsToActiveTimeframe(event, this.activeTimeframe())) {
       this.showNotifications(messages);
-    }
-    if (belongsToSymbol) {
-      this.replay?.recordLiveStoreUpdate?.(event);
     }
     if (this.store.applyEvent(event)) {
       this.render();

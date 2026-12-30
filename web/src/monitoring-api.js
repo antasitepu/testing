@@ -22,21 +22,6 @@ export async function fetchMonitoringSnapshot(signal) {
   return body;
 }
 
-export async function fetchScalpingDashboard({ symbol, signal } = {}) {
-  const params = new URLSearchParams();
-  if (symbol) {
-    params.set("symbol", symbol);
-  }
-  const suffix = params.toString() ? `?${params}` : "";
-  const body = await parseResponse(
-    await fetch(`/api/v1/runtime/scalping-dashboard${suffix}`, { signal })
-  );
-  if (!isScalpingDashboard(body)) {
-    throw new Error("Invalid scalping dashboard");
-  }
-  return body;
-}
-
 export function openMonitoringStream(afterCursor, handlers = {}) {
   const source = new EventSource(`/api/v1/monitoring-stream?after=${encodeURIComponent(afterCursor)}`);
   for (const eventName of STREAM_EVENTS) {
@@ -57,31 +42,6 @@ export function openMonitoringStream(afterCursor, handlers = {}) {
   return {
     close: () => source.close()
   };
-}
-
-export async function fetchVirtualTrades(query = {}, signal) {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== "") {
-      params.set(key, String(value));
-    }
-  }
-  const suffix = params.toString() ? `?${params}` : "";
-  const body = await parseResponse(await fetch(`/api/v1/virtual-trades${suffix}`, { signal }));
-  if (!body || !Array.isArray(body.items) || !("nextCursor" in body)) {
-    throw new Error("Invalid virtual trade history");
-  }
-  return body;
-}
-
-export async function fetchVirtualTrade(id, signal) {
-  const body = await parseResponse(
-    await fetch(`/api/v1/virtual-trades/${encodeURIComponent(id)}`, { signal })
-  );
-  if (!body || typeof body !== "object" || !body.trade || !Array.isArray(body.events)) {
-    throw new Error("Invalid virtual trade detail");
-  }
-  return body;
 }
 
 async function parseResponse(response) {
@@ -106,21 +66,3 @@ function isSnapshot(value) {
     Number.isInteger(value.latestCursor)
   );
 }
-
-function isScalpingDashboard(value) {
-  return (
-    value &&
-    value.mode === "SCALPING" &&
-    Array.isArray(value.timeframes) &&
-    value.report &&
-    Array.isArray(value.report.rows) &&
-    value.journal &&
-    Array.isArray(value.journal.events) &&
-    value.debug &&
-    Array.isArray(value.debug.rejectedCandidates) &&
-    value.audit &&
-    Array.isArray(value.audit.rows)
-  );
-}
-
-

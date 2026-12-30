@@ -5,7 +5,16 @@ const requests = [];
 const streams = new Map();
 const monitoringStreams = new Set();
 const intervals = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"];
-const plans = ["ICT", "SMC", "RSI", "QUASIMODO", "TREND_BREAKOUT", "MEAN_REVERSION"];
+const plans = [
+  "ICT",
+  "SMC",
+  "RSI",
+  "QUASIMODO",
+  "TREND_BREAKOUT",
+  "MEAN_REVERSION",
+  "SESSION_BREAKOUT",
+  "VOLATILITY_SQUEEZE"
+];
 const durations = {
   "1m": 60_000,
   "5m": 300_000,
@@ -92,31 +101,6 @@ const openTrade = {
   signalTime: baseTime
 };
 
-const closedTrade = {
-  virtualTradeId: "trade-closed-1",
-  signalId: "signal-SMC",
-  symbol: "XAUUSD",
-  plan: "SMC",
-  timeframe: "1m",
-  direction: "SELL",
-  tradeState: "CLOSED",
-  actualEntryTime: baseTime + 60_000,
-  actualEntryPrice: "4110.00",
-  exitTime: baseTime + 240_000,
-  exitPrice: "4070.00",
-  exitReason: "TARGET",
-  primaryTarget: "4070.00",
-  initialStop: "4130.00",
-  activeStop: "4090.00",
-  grossR: "2.00",
-  mfeR: "2.20",
-  maeR: "0.30",
-  durationMs: 180_000,
-  executionModel: "OHLC_CONSERVATIVE",
-  reconciliationSource: "OHLC_RECONCILED",
-  ambiguity: "AMBIGUOUS"
-};
-
 const monitoringEvents = [
   {
     cursor: 1,
@@ -153,16 +137,6 @@ const monitoringEvents = [
     }
   }
 ];
-const scalpingAuditSnapshot = {
-  snapshotId: "fixture-scalping-snapshot",
-  symbol: "XAUUSD",
-  mode: "SCALPING",
-  timeframes: ["1m", "5m", "15m"],
-  report: { rows: [] },
-  journal: { events: [] },
-  audit: { rows: [] },
-  createdAtMs: baseTime
-};
 
 function json(response, value, status = 200) {
   response.writeHead(status, { "content-type": "application/json" });
@@ -237,9 +211,6 @@ const server = http.createServer((request, response) => {
     return json(response, []);
   }
   if (url.pathname === "/api/v1/support-resistance") {
-    return json(response, []);
-  }
-  if (url.pathname === "/api/v1/market-metrics/rsi") {
     return json(response, []);
   }
   if (url.pathname === "/api/v1/chart-areas") {
@@ -352,55 +323,6 @@ const server = http.createServer((request, response) => {
       reasons: ["4h structure: BOS up", "1h supply demand: demand zone below"]
     });
   }
-  if (url.pathname === "/api/v1/market-metrics/range-forecast") {
-    return json(response, {
-      symbol: "XAUUSD",
-      timeframe: "15m",
-      horizonBars: 24,
-      fromTime: 1793940300000,
-      untilTime: 1793961899999,
-      range: "43.24",
-      atrRange: "52.09",
-      model: "vol-v1/HAR_RANGE_SEASONAL",
-      events: [{ kind: "NFP", time: 1793943900000 }],
-      reason: null
-    });
-  }
-  if (url.pathname === "/api/v1/runtime/scalping-dashboard") {
-    return json(response, {
-      mode: "SCALPING",
-      timeframes: ["1m", "5m", "15m"],
-      report: {
-        lockedProfiles: 18,
-        totalProfiles: 18,
-        activeOverlayCount: 2,
-        openTradeCount: 1,
-        rows: []
-      },
-      journal: { latestCursor: 0, events: [] },
-      debug: { rejectedCandidates: [] },
-      audit: { rows: [] }
-    });
-  }
-  if (url.pathname === "/api/v1/runtime/scalping-audit-snapshots") {
-    if (request.method === "POST") {
-      return json(response, scalpingAuditSnapshot);
-    }
-    return json(response, {
-      items: [scalpingAuditSnapshot],
-      nextCursor: null
-    });
-  }
-  if (url.pathname === "/api/v1/runtime/scalping-audit-comparison") {
-    return json(response, {
-      symbol: "XAUUSD",
-      currentSnapshotId: scalpingAuditSnapshot.snapshotId,
-      previousSnapshotId: null,
-      currentCreatedAtMs: scalpingAuditSnapshot.createdAtMs,
-      previousCreatedAtMs: null,
-      rows: []
-    });
-  }
   if (url.pathname === "/api/v1/monitoring/snapshot") {
     return json(response, {
       recommendations,
@@ -435,26 +357,6 @@ const server = http.createServer((request, response) => {
       });
     });
     return;
-  }
-  if (url.pathname === "/api/v1/virtual-trades") {
-    return json(response, {
-      items: [closedTrade],
-      nextCursor: null
-    });
-  }
-  if (url.pathname === "/api/v1/virtual-trades/trade-closed-1") {
-    return json(response, {
-      trade: closedTrade,
-      events: [
-        { eventId: "event-entry", kind: "EntryTriggered", eventTime: baseTime + 60_000 },
-        { eventId: "event-exit", kind: "TargetTouched", eventTime: baseTime + 240_000 }
-      ],
-      signal: recommendations[1],
-      candleWindow: {
-        start: baseTime,
-        end: baseTime + 300_000
-      }
-    });
   }
   if (url.pathname === "/api/v1/candles") {
     const interval = url.searchParams.get("interval");
