@@ -81,6 +81,7 @@ pub enum IctFvgSelection {
     RelatedDisplacement,
     NearestAfterDisplacement,
     AnyUnfilled,
+    NearestToPrice,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -120,6 +121,9 @@ pub struct IctParameters {
     /// `ict-v4` behaviour on timeframes where the limits were rejected.
     #[serde(default = "enabled", skip_serializing_if = "is_enabled")]
     pub setup_age_limits: bool,
+    /// Try older matching sweeps when the latest sweep has no complete setup.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scan_prior_sweeps: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -189,6 +193,9 @@ pub struct QuasimodoParameters {
     pub min_head_shoulder_atr_fraction: Decimal,
     #[serde(default, skip_serializing_if = "is_false")]
     pub scan_prior_swing_pairs: bool,
+    /// Include ChangeOfCharacter breaks, the classic reversal QM neckline break.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_choch: bool,
 }
 
 pub fn default_qm_min_head_shoulder_atr_fraction() -> Decimal {

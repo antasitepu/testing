@@ -80,6 +80,7 @@ fn profile(minimum_rr: Decimal) -> MaterializedProfile {
             max_entry_distance_atr: Decimal::new(5, 0),
             min_head_shoulder_atr_fraction: Decimal::new(5, 1),
             scan_prior_swing_pairs: false,
+            include_choch: false,
         }),
         required_timeframes: Vec::new(),
         minimum_history_bars: 100,
@@ -712,6 +713,43 @@ fn qm_signal(snapshot: &CanonicalMarketSnapshot) -> Option<SignalDefinition> {
         )
         .unwrap()
         .signal
+}
+
+#[test]
+fn choch_neckline_break_is_optional_for_the_classic_reversal() {
+    for direction in [Direction::Sell, Direction::Buy] {
+        let mut input = snapshot(direction);
+        for fact in &mut input.target.facts {
+            if fact.id.kind == FactKind::Structure {
+                fact.value["kind"] = json!("CHANGE_OF_CHARACTER");
+            }
+        }
+        let base = profile(Decimal::new(15, 1));
+        assert!(
+            QuasimodoEvaluator
+                .evaluate(&base, &input, &PlanRuntimeState::neutral(&base), &[])
+                .unwrap()
+                .signal
+                .is_none()
+        );
+        let mut with_choch = base;
+        let PlanParameters::Quasimodo(parameters) = &mut with_choch.parameters else {
+            panic!("expected Quasimodo parameters");
+        };
+        parameters.include_choch = true;
+        assert!(
+            QuasimodoEvaluator
+                .evaluate(
+                    &with_choch,
+                    &input,
+                    &PlanRuntimeState::neutral(&with_choch),
+                    &[]
+                )
+                .unwrap()
+                .signal
+                .is_some()
+        );
+    }
 }
 
 #[test]

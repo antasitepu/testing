@@ -286,6 +286,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 entry_max_bars_valid,
                 // Spec 2026-11-19 ICT age limits: rejected on 30m and 1h.
                 setup_age_limits: !matches!(timeframe, Timeframe::M30 | Timeframe::H1),
+                scan_prior_sweeps: false,
             })
         }
         PlanKind::Smc => {
@@ -400,6 +401,7 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                 max_entry_distance_atr,
                 min_head_shoulder_atr_fraction: Decimal::new(5, 1),
                 scan_prior_swing_pairs: false,
+                include_choch: false,
             })
         }
         PlanKind::TrendBreakout => {

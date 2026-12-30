@@ -67,6 +67,7 @@ fn profile(release_id: Uuid) -> MaterializedProfile {
             displacement_max_bars_valid: 5,
             entry_max_bars_valid: 10,
             setup_age_limits: true,
+            scan_prior_sweeps: false,
         }),
         required_timeframes: vec![Timeframe::M5],
         minimum_history_bars: 200,
@@ -402,6 +403,79 @@ fn nearest_fvg_selection_accepts_unfilled_gap_after_displacement() {
     assert_eq!(signal.direction, Direction::Buy);
     assert_eq!(signal.entry_zone.unwrap().low, Decimal::new(4_100, 0));
     assert_eq!(signal.primary_target, Decimal::new(4_200, 0));
+}
+
+#[test]
+fn scan_prior_sweeps_falls_back_when_the_latest_sweep_has_no_displacement() {
+    let release_id = Uuid::now_v7();
+    let base = profile(release_id);
+    let mut input = snapshot(false, 4_200, 59_999);
+    let sweep_id = id(FactKind::LiquiditySweep, Timeframe::M1, 90, 55_000);
+    input.target.facts.push(wrapped(
+        sweep_id.clone(),
+        LiquiditySweep {
+            id: sweep_id,
+            direction: Direction::Buy,
+            source_pool_id: id(FactKind::Liquidity, Timeframe::M1, 91, 50_000),
+            source_swing_ids: Vec::new(),
+            sweep_candle_open_time: 54_000,
+            extreme: Decimal::new(4_060, 0),
+        },
+        FactLifecycle::Confirmed,
+    ));
+    assert!(
+        IctEvaluator
+            .evaluate(&base, &input, &PlanRuntimeState::neutral(&base), &[])
+            .unwrap()
+            .signal
+            .is_none()
+    );
+    let mut scan = base;
+    let PlanParameters::Ict(parameters) = &mut scan.parameters else {
+        panic!("expected ICT parameters");
+    };
+    parameters.scan_prior_sweeps = true;
+    let signal = IctEvaluator
+        .evaluate(&scan, &input, &PlanRuntimeState::neutral(&scan), &[])
+        .unwrap()
+        .signal
+        .expect("older sweep should complete the setup");
+    assert_eq!(signal.direction, Direction::Buy);
+}
+
+#[test]
+fn nearest_to_price_fvg_selection_prefers_the_gap_nearest_the_close() {
+    let release_id = Uuid::now_v7();
+    let mut profile = profile(release_id);
+    let PlanParameters::Ict(parameters) = &mut profile.parameters else {
+        panic!("expected ICT parameters");
+    };
+    parameters.fvg_selection = analysis_domain::IctFvgSelection::NearestToPrice;
+    parameters.minimum_rr = Decimal::new(8, 1);
+    parameters.atr_buffer_multiplier = Decimal::new(1, 1);
+    let mut input = snapshot(false, 4_200, 59_999);
+    let near_id = id(FactKind::FairValueGap, Timeframe::M1, 92, 45_000);
+    input.target.facts.push(wrapped(
+        near_id.clone(),
+        FairValueGap {
+            id: near_id,
+            direction: FairValueGapDirection::Bullish,
+            low: Decimal::new(4_113, 0),
+            high: Decimal::new(4_117, 0),
+            formation_open_times: [44_000, 45_000, 46_000],
+            related_displacement_id: None,
+            lifecycle: FactLifecycle::Confirmed,
+        },
+        FactLifecycle::Confirmed,
+    ));
+    let signal = IctEvaluator
+        .evaluate(&profile, &input, &PlanRuntimeState::neutral(&profile), &[])
+        .unwrap()
+        .signal
+        .unwrap();
+    let zone = signal.entry_zone.unwrap();
+    assert_eq!(zone.low, Decimal::new(4_113, 0));
+    assert_eq!(zone.high, Decimal::new(4_117, 0));
 }
 
 #[test]

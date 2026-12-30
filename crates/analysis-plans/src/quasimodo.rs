@@ -140,11 +140,10 @@ fn find_setup(
     let mut structures =
         typed_facts::<StructureEvent>(&snapshot.target.facts, FactKind::Structure)?;
     structures.sort_by_key(|event| event.id.confirmed_at);
-    for structure_break in structures
-        .into_iter()
-        .rev()
-        .filter(|event| event.kind == StructureEventKind::BreakOfStructure)
-    {
+    for structure_break in structures.into_iter().rev().filter(|event| {
+        event.kind == StructureEventKind::BreakOfStructure
+            || (parameters.include_choch && event.kind == StructureEventKind::ChangeOfCharacter)
+    }) {
         let (directional_swings, neckline_swings, swing_kind) =
             if structure_break.direction == Direction::Sell {
                 (&highs, &lows, SwingKind::High)

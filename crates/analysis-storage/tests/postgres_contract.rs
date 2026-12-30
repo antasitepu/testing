@@ -93,6 +93,7 @@ fn profile(release_id: Uuid, plan: PlanKind, timeframe: Timeframe) -> Materializ
             displacement_max_bars_valid: 5,
             entry_max_bars_valid: 10,
             setup_age_limits: true,
+            scan_prior_sweeps: false,
         }),
         required_timeframes: vec![timeframe],
         minimum_history_bars: 100,

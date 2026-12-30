@@ -146,25 +146,51 @@ fn find_setup(
         return Ok(None);
     };
     let target_bar = snapshot.target_timeframe.duration_ms();
-    let Some(sweep) =
+    let evaluated = snapshot.evaluated_closed_candle_time;
+    let mut sweeps =
         typed_facts::<LiquiditySweep>(&snapshot.target.facts, FactKind::LiquiditySweep)?
             .into_iter()
             .filter(|fact| {
                 sweep_matches_bias(fact.direction, direction, parameters.sweep_bias_mode)
             })
-            .max_by_key(|fact| fact.id.confirmed_at)
-    else {
-        return Ok(None);
-    };
-    if !within_age_limit(
-        parameters,
-        sweep.id.confirmed_at,
-        snapshot.evaluated_closed_candle_time,
-        target_bar,
-        parameters.sweep_max_bars_valid,
-    ) {
-        return Ok(None);
+            .collect::<Vec<_>>();
+    sweeps.sort_by_key(|fact| std::cmp::Reverse(fact.id.confirmed_at));
+    if parameters.scan_prior_sweeps {
+        sweeps.retain(|sweep| {
+            within_bars(
+                sweep.id.confirmed_at,
+                evaluated,
+                target_bar,
+                parameters.sweep_max_bars_valid,
+            )
+        });
+    } else {
+        sweeps.truncate(1);
     }
+    for sweep in sweeps {
+        if !within_age_limit(
+            parameters,
+            sweep.id.confirmed_at,
+            evaluated,
+            target_bar,
+            parameters.sweep_max_bars_valid,
+        ) {
+            continue;
+        }
+        if let Some(setup) = setup_from_sweep(snapshot, parameters, direction, sweep)? {
+            return Ok(Some(setup));
+        }
+    }
+    Ok(None)
+}
+
+fn setup_from_sweep(
+    snapshot: &CanonicalMarketSnapshot,
+    parameters: &IctParameters,
+    direction: Direction,
+    sweep: LiquiditySweep,
+) -> Result<Option<IctSetup>, PlanError> {
+    let target_bar = snapshot.target_timeframe.duration_ms();
     let Some(displacement) =
         typed_facts::<Displacement>(&snapshot.target.facts, FactKind::Displacement)?
             .into_iter()
@@ -199,7 +225,10 @@ fn find_setup(
         Direction::Sell => FairValueGapDirection::Bearish,
         Direction::None => return Ok(None),
     };
-    let Some(fvg) = typed_facts::<FairValueGap>(&snapshot.target.facts, FactKind::FairValueGap)?
+    let Some(latest_close) = decimal_fact(snapshot, FactKind::MarketClose)? else {
+        return Ok(None);
+    };
+    let fvgs = typed_facts::<FairValueGap>(&snapshot.target.facts, FactKind::FairValueGap)?
         .into_iter()
         .filter(|fact| {
             fact.direction == expected_fvg_direction
@@ -208,14 +237,20 @@ fn find_setup(
                     IctFvgSelection::RelatedDisplacement => {
                         fact.related_displacement_id.as_ref() == Some(&displacement.id)
                     }
-                    IctFvgSelection::NearestAfterDisplacement => {
+                    IctFvgSelection::NearestAfterDisplacement | IctFvgSelection::NearestToPrice => {
                         fact.id.confirmed_at >= displacement.id.confirmed_at
                     }
                     IctFvgSelection::AnyUnfilled => true,
                 }
         })
-        .min_by_key(|fact| fact.id.confirmed_at)
-    else {
+        .collect::<Vec<_>>();
+    let fvg = if parameters.fvg_selection == IctFvgSelection::NearestToPrice {
+        fvgs.into_iter()
+            .min_by_key(|fact| ((fact.low + fact.high) / Decimal::TWO - latest_close).abs())
+    } else {
+        fvgs.into_iter().min_by_key(|fact| fact.id.confirmed_at)
+    };
+    let Some(fvg) = fvg else {
         return Ok(None);
     };
     let Some(invalidation_swing) =
@@ -229,9 +264,6 @@ fn find_setup(
         Direction::None => return Ok(None),
     };
     let entry = (fvg.low + fvg.high) / Decimal::TWO;
-    let Some(latest_close) = decimal_fact(snapshot, FactKind::MarketClose)? else {
-        return Ok(None);
-    };
     let atr = decimal_fact(snapshot, FactKind::Atr)?.unwrap_or(Decimal::ZERO);
     if atr <= Decimal::ZERO {
         return Ok(None);

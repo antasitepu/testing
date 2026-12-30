@@ -44,6 +44,7 @@ fn parameters(plan: PlanKind) -> PlanParameters {
             displacement_max_bars_valid: 10,
             entry_max_bars_valid: 10,
             setup_age_limits: true,
+            scan_prior_sweeps: false,
         }),
         PlanKind::Smc => PlanParameters::Smc(SmcParameters {
             higher_timeframe: None,
@@ -82,6 +83,7 @@ fn parameters(plan: PlanKind) -> PlanParameters {
             max_entry_distance_atr: Decimal::new(5, 0),
             min_head_shoulder_atr_fraction: Decimal::new(5, 1),
             scan_prior_swing_pairs: false,
+            include_choch: false,
         }),
         PlanKind::TrendBreakout => PlanParameters::TrendBreakout(TrendBreakoutParameters {
             donchian_period: 20,

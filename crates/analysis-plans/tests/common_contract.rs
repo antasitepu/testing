@@ -47,6 +47,7 @@ fn profile(release_id: Uuid) -> MaterializedProfile {
             displacement_max_bars_valid: 5,
             entry_max_bars_valid: 10,
             setup_age_limits: true,
+            scan_prior_sweeps: false,
         }),
         required_timeframes: vec![Timeframe::M5],
         minimum_history_bars: 200,
