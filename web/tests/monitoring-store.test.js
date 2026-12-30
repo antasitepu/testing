@@ -360,7 +360,7 @@ test("visibility defaults true, persists locally, and does not call backend", ()
   const store = new MonitoringStore({ storage });
   assert.deepEqual(
     PLAN_KEYS.map((plan) => store.isVisible(plan)),
-    [true, true, true, true, true, true]
+    [true, true, true, true, true, true, true, true]
   );
 
   store.setVisibility("ICT", false);

@@ -9,7 +9,6 @@ import {
   toChartCandle
 } from "./api.js";
 import { AccountPanel } from "./account-panel.js";
-import { activeOverlayCount } from "./active-overlays.js";
 import * as authApi from "./auth-api.js";
 import { ensureSignedIn, watchSession } from "./auth-gate.js";
 import { CandleCountdown } from "./candle-countdown.js";
@@ -17,18 +16,10 @@ import { ChartAreasController } from "./chart-areas-controller.js";
 import { ChartAreasRenderer } from "./chart-areas-renderer.js";
 import { ChartCardsVisibility } from "./chart-cards-visibility.js";
 import { createCandleChart } from "./chart.js";
-import { DrawerController } from "./drawer-controller.js";
-import { shouldDismissDrawers } from "./drawer-dismissal.js";
-import { HistoryReplayController } from "./history-replay.js";
-import { DecisionCard } from "./decision-card.js";
 import { MarketChartController } from "./lifecycle.js";
-import { HistoryDrawer } from "./history-drawer.js";
 import { MarketMetricsController } from "./market-metrics-controller.js";
 import {
   fetchMonitoringSnapshot,
-  fetchScalpingDashboard,
-  fetchVirtualTrade,
-  fetchVirtualTrades,
   openMonitoringStream
 } from "./monitoring-api.js";
 import { MonitoringStore, chartCardTimeframes } from "./monitoring-store.js";
@@ -39,7 +30,6 @@ import { NotificationCenter } from "./notifications.js";
 import { ActiveOverlayNotifier, eventBelongsToTimeframe } from "./overlay-notifier.js";
 import { buildPlanOverlays } from "./plan-overlay-projection.js";
 import { PlanOverlayRenderer } from "./overlay-renderer.js";
-import { PlansDrawer } from "./plans-drawer.js";
 import { createTransientOutput, renderOutputMessage } from "./status-output.js";
 import { SupportResistanceController } from "./support-resistance-controller.js";
 import { SupportResistanceRenderer } from "./support-resistance-renderer.js";
@@ -74,10 +64,7 @@ const supportResistanceRenderer = new SupportResistanceRenderer(chart);
 const chartAreasRenderer = new ChartAreasRenderer(chart);
 const chartLeftStack = document.createElement("div");
 const timeframeOverlayRoot = document.createElement("section");
-const decisionRoot = document.createElement("section");
 const marketMetricsRoot = document.createElement("section");
-let scalpingDashboardAbort = null;
-let scalpingDashboard = null;
 let marketTimeframes = [];
 const drawerControls = document.createElement("div");
 const liveStatusGroup = document.createElement("div");
@@ -98,16 +85,11 @@ const chartAreaIchimokuButton = document.createElement("button");
 const chartAreaFibonacciButton = document.createElement("button");
 const chartAreaPivotButton = document.createElement("button");
 const chartCardsButton = document.createElement("button");
-const plansButton = document.createElement("button");
-const monitoringButton = document.createElement("button");
 const toastRegion = document.createElement("output");
 const overlayStatusRegion = document.createElement("output");
 const showToast = createTransientOutput(toastRegion);
 const candleCountdown = new CandleCountdown(candleCountdownOutput);
-const plansPanel = document.createElement("aside");
-const historyPanel = document.createElement("aside");
 const marketMetricsCards = new MarketMetricsCards(marketMetricsRoot);
-const decisionCard = new DecisionCard(decisionRoot);
 const supportResistance = new SupportResistanceController({
   symbol: SYMBOL,
   activeTimeframe: () => timeframe.value,
@@ -134,16 +116,11 @@ function renderStatus(value) {
   status.dataset.state = value;
 }
 
-/** Filled after HistoryReplayController is constructed. */
-const replayRef = { current: null };
-
 const controller = new MarketChartController({
   chart,
   fetchCandles,
   openMarketStream,
   toChartCandle,
-  shouldAcceptLiveChartUpdate: () =>
-    !replayRef.current || replayRef.current.acceptLiveChartUpdate(),
   onActiveCandle: (interval, candle) => {
     if (interval === timeframe.value) {
       candleCountdown.setActiveCandle(interval, candle);
@@ -151,9 +128,6 @@ const controller = new MarketChartController({
   },
   onStatus: renderStatus,
   onClosedCandle: () => {
-    if (replayRef.current && !replayRef.current.acceptLiveChartUpdate()) {
-      return;
-    }
     if (supportResistance.visible) {
       errors.guard("support-resistance", () =>
         supportResistance.load(timeframe.value)
@@ -321,27 +295,14 @@ drawerControls.append(
   chartAreasButton,
   chartCardsButton
 );
-plansButton.type = "button";
-plansButton.className = "drawer-toggle";
-plansButton.title = "Plans";
-plansButton.textContent = "Plans";
-monitoringButton.type = "button";
-monitoringButton.className = "drawer-toggle";
-monitoringButton.title = "Monitoring";
-monitoringButton.textContent = "Monitoring";
-drawerControls.append(plansButton, monitoringButton);
 toastRegion.id = "notification-region";
 toastRegion.setAttribute("aria-live", "polite");
 toastRegion.hidden = true;
 overlayStatusRegion.id = "overlay-status-region";
 overlayStatusRegion.setAttribute("aria-live", "polite");
 overlayStatusRegion.hidden = true;
-plansPanel.id = "plans-drawer";
-plansPanel.setAttribute("aria-label", "Plans");
-historyPanel.id = "history-drawer";
-historyPanel.setAttribute("aria-label", "Monitoring");
 chartLeftStack.className = "chart-left-stack";
-chartLeftStack.append(timeframeOverlayRoot, decisionRoot, marketMetricsRoot);
+chartLeftStack.append(timeframeOverlayRoot, marketMetricsRoot);
 const chartCardsVisibility = new ChartCardsVisibility({
   container: chartLeftStack,
   button: chartCardsButton
@@ -366,7 +327,7 @@ chartAreas = new ChartAreasController({
   guardNonFatal: (scope, operation) => errors.guard(scope, operation),
   onChange: renderMonitoringUi
 });
-document.querySelector("#app").append(drawerControls, chartAreasPanel, toastRegion, overlayStatusRegion, plansPanel, historyPanel);
+document.querySelector("#app").append(drawerControls, chartAreasPanel, toastRegion, overlayStatusRegion);
 document.querySelector("#app").append(chartLeftStack);
 
 const timeframeOverlayCard = new TimeframeOverlayCard(timeframeOverlayRoot, {
@@ -376,82 +337,12 @@ const timeframeOverlayCard = new TimeframeOverlayCard(timeframeOverlayRoot, {
   }
 });
 
-const plansDrawer = new PlansDrawer(plansPanel, {
-  store: monitoring,
-  currentTimeframe: () => timeframe.value,
-  onVisibilityChange: (plan, visible) => {
-    monitoring.setVisibility(plan, visible);
-    renderMonitoringUi();
-  },
-  onNavigateTimeframe: async (interval) => {
-    timeframe.value = interval;
-    await switchTimeframe(interval);
-  },
-  onSelect: (entityId) => {
-    monitoring.select(entityId);
-    monitoring.markSeen();
-    renderMonitoringUi();
-  }
-});
-const replay = new HistoryReplayController({
-  chart,
-  overlays: overlayRenderer,
-  fetchTrade: fetchVirtualTrade,
-  fetchCandles,
-  toChartCandle,
-  refreshLive: () => controller.switchTo(timeframe.value)
-});
-replayRef.current = replay;
-const historyDrawer = new HistoryDrawer(historyPanel, {
-  fetchPage: fetchVirtualTrades,
-  onReplay: async (trade) => {
-    await replay.start({
-      tradeId: trade.virtualTradeId,
-      symbol: SYMBOL,
-      interval: trade.timeframe || timeframe.value
-    });
-    renderStatus(replay.statusText);
-    renderMonitoringUi();
-  }
-});
-historyDrawer.setFilter("symbol", SYMBOL);
-// Click live status while replaying to return to live (parity with Leptos Return Live).
-status.style.cursor = "pointer";
-status.title = "Click during HISTORY REPLAY to return live";
-status.addEventListener("click", () => {
-  if (!replay.displaysHistoryReplay()) {
-    return;
-  }
-  errors.guard("return-live", async () => {
-    await replay.returnLive();
-    renderStatus(replay.statusText);
-    renderMonitoringUi();
-  });
-});
-
-const drawers = new DrawerController({
-  plansButton,
-  monitoringButton,
-  plansDrawer,
-  monitoringDrawer: historyDrawer,
-  protectedElements: [drawerControls, plansPanel, historyPanel],
-  shouldDismiss: shouldDismissDrawers,
-  renderMonitoring: renderMonitoringUi,
-  onMonitoringOpen: () => {
-    if (historyDrawer.isOpen && historyDrawer.items.length === 0) {
-      errors.guard("monitoring-history", () => historyDrawer.loadNext());
-    }
-    errors.guard("scalping-dashboard", loadScalpingDashboard);
-  }
-});
-drawers.bind();
 supportResistance.bind();
 chartAreas.bind();
 
 const monitoringController = new MonitoringController({
   store: monitoring,
   notifications,
-  replay,
   symbol: SYMBOL,
   fetchSnapshot: fetchMonitoringSnapshot,
   openStream: openMonitoringStream,
@@ -465,43 +356,21 @@ const monitoringController = new MonitoringController({
 
 function renderMonitoringUi() {
   const state = monitoringUiState();
-  const activeCount = activeOverlayCount(state, timeframe.value);
-  plansButton.dataset.unread = activeCount;
-  monitoringButton.dataset.unread = activeCount;
-  plansDrawer.render(state);
-  historyDrawer.setLiveEvents(monitoring.events);
   timeframeOverlayCard.render({
     timeframes: chartMetricTimeframes(),
     overlays: state.overlays,
     currentTimeframe: timeframe.value
   });
-  if (replay.displaysHistoryReplay()) {
-    // Match Leptos: decision follows replayed trade, not live monitoring.
-    decisionCard.render({
-      timeframe: replay.replayInterval || timeframe.value,
-      recommendations: replay.replayDecisionOverlays?.recommendations || [],
-      virtualTrades: replay.replayDecisionOverlays?.virtualTrades || [],
-      visibility: {}
-    });
-  } else {
-    decisionCard.render({
-      timeframe: timeframe.value,
-      overlays: state.overlays
-    });
-  }
-  if (replay.acceptLiveChartUpdate()) {
-    overlayRenderer.render({
-      timeframe: timeframe.value,
-      overlays: state.overlays,
-      selectedId: monitoring.selectedId
-    });
-    overlayNotifier.sync({
-      timeframe: timeframe.value,
-      overlays: state.overlays
-    });
-    supportResistance.render();
-    chartAreas.render();
-  }
+  overlayRenderer.render({
+    timeframe: timeframe.value,
+    overlays: state.overlays
+  });
+  overlayNotifier.sync({
+    timeframe: timeframe.value,
+    overlays: state.overlays
+  });
+  supportResistance.render();
+  chartAreas.render();
   marketMetrics.render();
 }
 
@@ -514,7 +383,7 @@ function monitoringUiState() {
     overlays: buildPlanOverlays({
       recommendations,
       virtualTrades,
-      visibility: monitoring.visibility
+      visibility: {}
     }),
     summaries: monitoring.summaries,
     health: monitoring.health
@@ -573,7 +442,6 @@ async function switchTimeframe(interval) {
   candleCountdown.clear();
   await switchTimeframeView(interval, {
     controller,
-    replay,
     clearSupportResistance: () => {
       supportResistance.clear();
     },
@@ -582,21 +450,6 @@ async function switchTimeframe(interval) {
     renderMarketMetrics: () => marketMetrics.render()
   });
   errors.guard("chart-areas", () => chartAreas.load(interval));
-}
-
-async function loadScalpingDashboard() {
-  scalpingDashboardAbort?.abort();
-  const abort = new AbortController();
-  scalpingDashboardAbort = abort;
-  const dashboard = await fetchScalpingDashboard({
-    symbol: SYMBOL,
-    signal: abort.signal
-  });
-  if (scalpingDashboardAbort !== abort) {
-    return;
-  }
-  scalpingDashboard = dashboard;
-  historyDrawer.setDashboard(scalpingDashboard);
 }
 
 /** Adds the account button once a login is in force; local loopback use has none. */
@@ -641,11 +494,9 @@ window.addEventListener("beforeunload", () => {
   document.removeEventListener("keydown", closeChartAreasMenuOnEscape);
   monitoringController.stop();
   chartCardsVisibility.teardown();
-  drawers.teardown();
   supportResistance.teardown();
   chartAreas.teardown();
   marketMetrics.teardown();
-  scalpingDashboardAbort?.abort();
   controller.teardown();
   candleCountdown.destroy();
   chart.destroy();

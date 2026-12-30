@@ -333,12 +333,12 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
     await expect(biasCard).toContainText("68%");
     const metricBox = await biasCard.boundingBox();
     const leftCards = page.locator(
-      ".timeframe-overlays, .decision-card, .market-metric-card"
+      ".timeframe-overlays, .market-metric-card"
     );
     const leftCardBoxes = await leftCards.evaluateAll((elements) =>
       elements.map((element) => element.getBoundingClientRect())
     );
-    expect(leftCardBoxes.length).toBeGreaterThanOrEqual(3);
+    expect(leftCardBoxes.length).toBeGreaterThanOrEqual(2);
     for (const box of leftCardBoxes) {
       expect(Math.abs(box.width - leftCardBoxes[0].width)).toBeLessThan(1);
     }
@@ -373,7 +373,7 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
       expect(layout.aligned && layout.readable && layout.lastVisible).toBe(true);
       expect(layout.pageWidth).toBe(viewport.width);
       if (viewport.width === 320) expect(layout.scrolled).toBeGreaterThan(0);
-      const cards = page.locator(".timeframe-overlays, .decision-card, .market-metric-card");
+      const cards = page.locator(".timeframe-overlays, .market-metric-card");
       for (const element of await cards.all()) {
         const box = await element.boundingBox();
         expect(box.width).toBeLessThanOrEqual(88);
@@ -388,7 +388,7 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
     const logoBox = await page.locator('a[href*="tradingview"]').first().boundingBox();
     expect(stackBox.y + stackBox.height).toBeLessThanOrEqual(logoBox.y);
     for (const locator of await page
-      .locator(".timeframe-overlays, .decision-card, .market-metric-card")
+      .locator(".timeframe-overlays, .market-metric-card")
       .all()) {
       await locator.scrollIntoViewIfNeeded();
       const box = await locator.boundingBox();

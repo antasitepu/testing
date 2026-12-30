@@ -52,6 +52,8 @@ const recommendations = plans.map((plan, index) => ({
   primaryTarget: String(4140 + index),
   stopLoss: String(4080 + index),
   signalTime: baseTime + index * 60_000,
+  evaluatedAt: baseTime + index * 60_000,
+  effectiveAt: baseTime + index * 60_000,
   referenceLevels: [{ price: String(4120 + index) }],
   evidence: ["fixture evidence"]
 }));

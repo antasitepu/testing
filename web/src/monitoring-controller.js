@@ -5,7 +5,7 @@ export class MonitoringController {
   constructor({
     store,
     notifications,
-    replay,
+    replay = null,
     symbol = null,
     fetchSnapshot,
     openStream,
@@ -66,7 +66,7 @@ export class MonitoringController {
       this.showNotifications(messages);
     }
     if (belongsToSymbol) {
-      this.replay.recordLiveStoreUpdate(event);
+      this.replay?.recordLiveStoreUpdate?.(event);
     }
     if (this.store.applyEvent(event)) {
       this.render();

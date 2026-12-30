@@ -73,71 +73,25 @@ test("left chart cards can be hidden and restored", async ({ page }) => {
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
 });
 
-test("plans drawer shows six plans, persists visibility, and keeps chart state", async ({
-  page,
-  request
-}) => {
-  await page.goto("/");
-  await expect(page.locator("#live-status")).toHaveText("READY");
-  const chart = page.locator("#chart");
-  await expect
-    .poll(async () => Number(await chart.getAttribute("data-candle-count") ?? 0))
-    .toBeGreaterThan(0);
-  const lastCandleTimeBefore = await chart.getAttribute("data-last-candle-time");
-
-  await page.getByTitle("Plans").click();
-  await expect(page.locator("#plans-drawer")).toHaveAttribute("data-open", "true");
-  await expect(page.locator("#plans-drawer input")).toHaveCount(6);
-  await expect(page.locator("#plans-drawer")).toContainText("TREND_BREAKOUT");
-  await expect(page.locator("#plans-drawer")).toContainText("STALE");
-
-  const firstCheckbox = page.locator("#plans-drawer input").first();
-  await firstCheckbox.uncheck();
-  await page.reload();
-  await expect(page.locator("#live-status")).toHaveText("READY");
-  await page.getByTitle("Plans").click();
-  await expect(page.locator("#plans-drawer input").first()).not.toBeChecked();
-  await expect(page.locator("#plans-drawer")).toContainText("STALE");
-  await expect
-    .poll(async () => chart.getAttribute("data-last-candle-time"))
-    .toBe(lastCandleTimeBefore);
-  expect(Number(await chart.getAttribute("data-candle-count"))).toBeGreaterThan(0);
-
-  await expect
-    .poll(async () => {
-      const requests = await fixtureRequests(request);
-      const monitoringRequests = requests.filter((item) => item.path === "/api/v1/monitoring-stream");
-      return monitoringRequests.filter((item) => item.method === "GET").length -
-        monitoringRequests.filter((item) => item.method === "CLOSE").length;
-    })
-    .toBe(1);
-
-  const emitted = await request
-    .get(`${FIXTURE_ORIGIN}/__emit-monitoring?cursor=2`)
-    .then((response) => response.json());
-  expect(emitted.delivered).toBe(1);
-  await expect(page.locator("#notification-region")).toHaveText("Virtual trade triggered");
-  await expect(page.getByTitle("Plans")).toHaveAttribute("data-unread", "2");
-
-  const requests = await fixtureRequests(request);
-  const monitoringRequests = requests.filter((item) => item.path === "/api/v1/monitoring-stream");
-  const activeMonitoringStreams =
-    monitoringRequests.filter((item) => item.method === "GET").length -
-    monitoringRequests.filter((item) => item.method === "CLOSE").length;
-  expect(activeMonitoringStreams).toBe(1);
-});
-
-test("history drawer replays a persisted trade", async ({
+test("removed panels stay absent and all plan overlays remain visible by default", async ({
   page
 }) => {
   await page.goto("/");
   await expect(page.locator("#live-status")).toHaveText("READY");
-
-  await page.getByTitle("Monitoring").click();
-  await expect(page.locator("#history-drawer")).toContainText("OHLC_RECONCILED");
-  await expect(page.locator("#history-drawer")).toContainText("AMBIGUOUS");
-  await page.locator(".history-row__replay").first().click();
-  await expect(page.locator("#live-status")).toHaveText("HISTORY REPLAY");
+  await expect(page.getByTitle("Plans")).toHaveCount(0);
+  await expect(page.getByTitle("Monitoring")).toHaveCount(0);
+  await expect(page.locator("#plans-drawer")).toHaveCount(0);
+  await expect(page.locator("#history-drawer")).toHaveCount(0);
+  await expect(page.locator(".decision-card")).toHaveCount(0);
+  await expect(
+    page.locator('.chart-price-zone[data-zone-id="signal:signal-ICT:group"]')
+  ).toHaveCount(1);
+  await expect(
+    page.locator('.chart-price-zone[data-zone-id="signal:signal-RSI:group"]')
+  ).toHaveCount(1);
+  await expect(
+    page.locator('.chart-price-zone[data-zone-id="signal:signal-TREND_BREAKOUT:group"]')
+  ).toHaveCount(1);
 });
 
 test("runner overlays reconcile after TP1 on desktop and mobile without overlap", async ({
@@ -155,8 +109,6 @@ test("runner overlays reconcile after TP1 on desktop and mobile without overlap"
   await expect(tp2).toHaveCount(1);
   await expect(thesis).toHaveAttribute("data-zone-line-style", "dashed");
   await expect(stop).toHaveAttribute("data-zone-line-style", "solid");
-  await expect(page.locator(".decision-card")).toContainText("runner 100%");
-  await expect(page.locator(".decision-card")).toContainText("tp2 4138-4140");
   await expectNoOverlaps(page.locator(".chart-label-rail__item"));
   await page.screenshot({
     path: "../test-results/task-8-desktop-before-tp1.png",
@@ -169,13 +121,8 @@ test("runner overlays reconcile after TP1 on desktop and mobile without overlap"
   expect(emitted.delivered).toBe(1);
   await expect(tp1).toHaveCount(0);
   await expect(tp2).toHaveCount(1);
-  await expect(page.locator(".decision-card")).toContainText("runner 50%");
-  await expect(page.locator(".decision-card")).toContainText("realized 0.4R");
   await expect(page.locator("#notification-region")).toHaveText("TP1 filled");
   await expectNoOverlaps(page.locator("#notification-region, .chart-label-rail__item"));
-  await page.getByTitle("Monitoring").click();
-  await expect(page.locator("#history-drawer")).toContainText("1m ict tp1 filled");
-  await expect(page.locator("#history-drawer")).toContainText("4121.00");
   await expect(page.locator(".chart-label-rail")).toBeHidden();
   await page.screenshot({
     path: "../test-results/task-8-desktop-after-tp1.png",

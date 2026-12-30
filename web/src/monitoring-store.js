@@ -6,7 +6,9 @@ export const PLAN_KEYS = Object.freeze([
   "RSI",
   "QUASIMODO",
   "TREND_BREAKOUT",
-  "MEAN_REVERSION"
+  "MEAN_REVERSION",
+  "SESSION_BREAKOUT",
+  "VOLATILITY_SQUEEZE"
 ]);
 
 const VISIBILITY_KEY = "gold-monitoring.plan-visibility";
