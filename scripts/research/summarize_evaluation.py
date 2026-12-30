@@ -64,6 +64,7 @@ SPLIT_COLUMNS = [
 GRID_COLUMNS = [
     "timeframe",
     "plan",
+    "shard",
     "decision",
     "candidate",
     "validationTrades",
@@ -465,6 +466,7 @@ def summarize_grid(root: Path) -> list[dict[str, str]]:
                 {
                     "timeframe": identity["timeframe"],
                     "plan": identity["plan"].lower(),
+                    "shard": _shard_label(pair_path),
                     "decision": "NO_CANDIDATE",
                     "candidate": "",
                     **_scope_fields(None, "validation"),
@@ -489,6 +491,7 @@ def summarize_grid(root: Path) -> list[dict[str, str]]:
             {
                 "timeframe": identity["timeframe"],
                 "plan": identity["plan"].lower(),
+                "shard": _shard_label(pair_path),
                 "decision": decision,
                 "candidate": candidate,
                 **_scope_fields(candidate_validation, "validation"),
@@ -496,8 +499,22 @@ def summarize_grid(root: Path) -> list[dict[str, str]]:
                 **_scope_fields(baseline_test, "baselineTest"),
             }
         )
-    rows.sort(key=lambda row: (row["timeframe"], row["plan"]))
+    rows.sort(
+        key=lambda row: (
+            row["timeframe"],
+            row["plan"],
+            row.get("shard", ""),
+            row.get("candidate", ""),
+        )
+    )
     return rows
+
+
+def _shard_label(path: Path) -> str:
+    for part in path.parts:
+        if part.startswith("shard-"):
+            return part.removeprefix("shard-")
+    return ""
 
 
 def _metric_fields(log_path: Path, stage: str, label: str) -> list[str]:
