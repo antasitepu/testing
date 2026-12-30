@@ -38,6 +38,17 @@ if RESEARCH_SYMBOL not in WINDOWS_CONFIGS:
     raise SystemExit(f"no research windows for {RESEARCH_SYMBOL}")
 WINDOWS_CONFIG = WINDOWS_CONFIGS[RESEARCH_SYMBOL]
 
+# Legacy XAUUSDT keys are unprefixed in edge-v1 and use the `XAUUSDT:` prefix in
+# vol-v1. Other symbols use `<symbol>:`. Exness XAUUSD shares its symbol with
+# the historical HistData spot dataset whose `XAUUSD:` keys are already in the
+# ledger, so Exness keys use a distinct dataset prefix and never reuse them.
+LEDGER_KEY_PREFIXES = {"XAUUSD": "EXNESS_XAUUSD"}
+
+
+def ledger_key_symbol(symbol: str = RESEARCH_SYMBOL) -> str:
+    """Prefix that identifies this dataset's pairs in the research ledger."""
+    return LEDGER_KEY_PREFIXES.get(symbol, symbol)
+
 
 def utc_ms(year: int, month: int, day: int) -> int:
     return int(datetime(year, month, day, tzinfo=timezone.utc).timestamp() * 1000)

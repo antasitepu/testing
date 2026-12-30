@@ -61,6 +61,16 @@ class StatisticsTest(unittest.TestCase):
         self.assertAlmostEqual(vol.one_sided_p(0.0), 0.5)
         self.assertAlmostEqual(vol.one_sided_p(1.6448536), 0.05, places=6)
 
+    def test_exness_xauusd_pair_keys_do_not_reuse_legacy_spot_keys(self):
+        self.assertEqual(
+            vol.pair_key("15m", "HAR_RANGE", "vol-v1", symbol="XAUUSD"),
+            "EXNESS_XAUUSD:VOL:HAR_RANGE@vol-v1|15m",
+        )
+        self.assertEqual(
+            vol.pair_key("15m", "HAR_RANGE", "vol-v1", symbol="XAUUSDT"),
+            "XAUUSDT:VOL:HAR_RANGE@vol-v1|15m",
+        )
+
 
 class SummaryCase(unittest.TestCase):
     screening_of: dict = {}
@@ -167,6 +177,56 @@ class VolatilitySummaryTest(SummaryCase):
         self.assertEqual(code, 1)
         self.assertIn("differs between logs", output)
         self.assertEqual(self.events("vol-score"), [])
+
+
+class ExnessNamespaceTest(SummaryCase):
+    def test_legacy_spot_events_do_not_block_the_exness_namespace(self):
+        legacy_open = {
+            "event": "vol-open-test",
+            "symbol": "XAUUSD",
+            "selected": ["XAUUSD:VOL:HAR_RANGE_SEASONAL@vol-v1|15m"],
+        }
+        legacy_test = {
+            "event": "vol-test",
+            "symbol": "XAUUSD",
+            "pair": "XAUUSD:VOL:HAR_RANGE_SEASONAL@vol-v1|15m",
+            "passed": True,
+        }
+        self.ledger.write_text(
+            json.dumps(legacy_open) + "\n" + json.dumps(legacy_test) + "\n",
+            encoding="utf-8",
+        )
+        log = self.write_log("exness.log", timeframe_lines(symbol="XAUUSD"))
+        with mock.patch.object(vol, "RESEARCH_SYMBOL", "XAUUSD"):
+            code, output = self.run_main(log)
+            self.assertEqual(code, 0, output)
+            scores = self.events("vol-score")
+            self.assertEqual(len(scores), 2)
+            self.assertTrue(
+                all(row["pair"].startswith("EXNESS_XAUUSD:VOL:") for row in scores)
+            )
+            self.assertTrue(all(row["keyPrefix"] == "EXNESS_XAUUSD" for row in scores))
+
+            code, output = self.run_main(log, "--open-test", "--reason", "Exness HARP")
+            self.assertEqual(code, 0, output)
+            opened = [
+                row
+                for row in self.events("vol-open-test")
+                if row.get("keyPrefix") == "EXNESS_XAUUSD"
+            ]
+            self.assertEqual(len(opened), 1)
+            self.assertEqual(
+                opened[0]["selected"], ["EXNESS_XAUUSD:VOL:HAR_RANGE@vol-v1|15m"]
+            )
+            tests = [
+                row
+                for row in self.events("vol-test")
+                if row.get("keyPrefix") == "EXNESS_XAUUSD"
+            ]
+            self.assertEqual(
+                [(row["pair"], row["passed"]) for row in tests],
+                [("EXNESS_XAUUSD:VOL:HAR_RANGE@vol-v1|15m", True)],
+            )
 
 
 class ConfirmationTest(SummaryCase):

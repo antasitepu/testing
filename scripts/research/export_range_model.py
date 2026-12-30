@@ -102,11 +102,12 @@ def build_model(
             )
         if not passes(test["reduction"], test["p"], test_limit):
             raise NotConfirmed(f"Exness {timeframe} test did not pass the vol-v1 rule")
+        pair = pair_key(timeframe, model_name, VERSION, symbol=symbol)
         provenance.update(
             {
                 "passedTests": [
-                    f"{symbol}:VOL:{model_name}@{VERSION}|{timeframe}:validation+test",
-                    f"{symbol}:VOL:{model_name}@{VERSION}|{timeframe}:exness",
+                    f"{pair}:validation+test",
+                    f"{pair}:exness",
                 ],
                 "validationReduction": validation["reduction"],
                 "validationP": validation["p"],

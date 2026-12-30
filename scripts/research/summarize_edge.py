@@ -24,6 +24,7 @@ from scripts.research.summarize_baseline import (
     RESEARCH_SYMBOL,
     SymbolMismatch,
     VaultBreach,
+    ledger_key_symbol,
     read_cases,
     read_text,
     record_test_opening,
@@ -37,13 +38,14 @@ def threshold(count: int) -> float:
     return 1 - (1 - FAMILYWISE_ALPHA) ** (1 / max(count, 1))
 
 
-def pair_key(line: dict, symbol: str = RESEARCH_SYMBOL) -> str:
+def pair_key(line: dict, symbol: str | None = None) -> str:
+    symbol = symbol or RESEARCH_SYMBOL
     key = (
         f"{line['plan']}@{line['algorithmVersion']}/{line['parameterVersion']}"
         f"|{line['timeframe']}"
     )
     # XAUUSDT keys predate other datasets and stay unprefixed in the ledger.
-    return key if symbol == "XAUUSDT" else f"{symbol}:{key}"
+    return key if symbol == "XAUUSDT" else f"{ledger_key_symbol(symbol)}:{key}"
 
 
 class SplitOverlap(ValueError):

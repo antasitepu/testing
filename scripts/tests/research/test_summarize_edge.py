@@ -134,6 +134,9 @@ class DatasetTest(unittest.TestCase):
         line = json.loads(edge_line("RSI", "1h", "train", "A", 0.5).split(",", 1)[1])
         self.assertEqual(edge.pair_key(line, "XAUUSDT"), "RSI@rsi-v1/p1|1h")
         self.assertEqual(edge.pair_key(line, "PAXGUSDT"), "PAXGUSDT:RSI@rsi-v1/p1|1h")
+        self.assertEqual(
+            edge.pair_key(line, "XAUUSD"), "EXNESS_XAUUSD:RSI@rsi-v1/p1|1h"
+        )
 
 
 if __name__ == "__main__":

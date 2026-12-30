@@ -22,9 +22,14 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from scripts.research.summarize_baseline import DEFAULT_LEDGER, RESEARCH_SYMBOL, read_text
+from scripts.research.summarize_baseline import (
+    DEFAULT_LEDGER,
+    RESEARCH_SYMBOL,
+    ledger_key_symbol,
+    read_text,
+)
 from scripts.research.summarize_edge import append_events, read_ledger
-from scripts.research.summarize_volatility import newey_west_t, one_sided_p
+from scripts.research.summarize_volatility import event_prefix, newey_west_t, one_sided_p
 
 MIN_EVENT_REDUCTION = 0.10
 MAX_OTHER_HARM = -0.01
@@ -36,8 +41,8 @@ class Refused(ValueError):
     """The logs or the ledger do not allow this step."""
 
 
-def pair_key(symbol: str = RESEARCH_SYMBOL) -> str:
-    return f"{symbol}:VOL:HAR_RANGE_SEASONAL_EVENTS@vol-v3|15m"
+def pair_key(symbol: str | None = None) -> str:
+    return f"{ledger_key_symbol(symbol or RESEARCH_SYMBOL)}:VOL:HAR_RANGE_SEASONAL_EVENTS@vol-v3|15m"
 
 
 def read_lines(paths: list[Path]) -> dict[str, dict]:
@@ -110,6 +115,8 @@ def main(argv: list[str] | None = None) -> int:
             recorded = {
                 "event": "vol-v3-score",
                 "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "symbol": RESEARCH_SYMBOL,
+                "keyPrefix": ledger_key_symbol(RESEARCH_SYMBOL),
                 "pair": pair_key(),
                 **{key: value for key, value in validation.items()},
                 "coefficients": windows["validation"]["coefficients"],
@@ -117,7 +124,9 @@ def main(argv: list[str] | None = None) -> int:
             }
             append_events(args.ledger, [recorded])
         opened = any(
-            e.get("event") == "vol-v3-open-test" and e.get("symbol") == RESEARCH_SYMBOL for e in events
+            e.get("event") == "vol-v3-open-test"
+            and event_prefix(e) == ledger_key_symbol(RESEARCH_SYMBOL)
+            for e in events
         )
         if args.open_test:
             if opened:
@@ -131,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
                         "event": "vol-v3-open-test",
                         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         "symbol": RESEARCH_SYMBOL,
+                        "keyPrefix": ledger_key_symbol(RESEARCH_SYMBOL),
                         "reason": args.reason.strip(),
                         "logs": [
                             {"name": p.name, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
@@ -153,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
                         "event": "vol-v3-test",
                         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                         "symbol": RESEARCH_SYMBOL,
+                        "keyPrefix": ledger_key_symbol(RESEARCH_SYMBOL),
                         "pair": pair_key(),
                         **test,
                         "disclosure": "the window was opened once before, for vol-v1",

@@ -32,6 +32,7 @@ from scripts.research.summarize_baseline import (
     DEFAULT_LEDGER,
     RESEARCH_SYMBOL,
     SymbolMismatch,
+    ledger_key_symbol,
     read_text,
 )
 from scripts.research.summarize_edge import append_events, read_ledger, threshold
@@ -68,8 +69,15 @@ def one_sided_p(t: float) -> float:
     return 0.5 * math.erfc(t / math.sqrt(2))
 
 
-def pair_key(timeframe: str, model: str, version: str, symbol: str = RESEARCH_SYMBOL) -> str:
-    return f"{symbol}:VOL:{model}@{version}|{timeframe}"
+def pair_key(
+    timeframe: str, model: str, version: str, symbol: str | None = None
+) -> str:
+    return f"{ledger_key_symbol(symbol or RESEARCH_SYMBOL)}:VOL:{model}@{version}|{timeframe}"
+
+
+def event_prefix(event: dict) -> str:
+    """Ledger namespace of an opening/test event, including legacy events."""
+    return event.get("keyPrefix") or event.get("symbol", "")
 
 
 def read_vol_lines(paths: list[Path]) -> dict[str, dict[tuple[str, str], dict]]:
@@ -146,6 +154,7 @@ def record_opening(ledger: Path, paths: list[Path], reason: str, selected: list[
         "event": "vol-open-test",
         "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "symbol": RESEARCH_SYMBOL,
+        "keyPrefix": ledger_key_symbol(RESEARCH_SYMBOL),
         "reason": reason,
         "selected": selected,
         "logs": [
@@ -179,6 +188,7 @@ def main(argv: list[str] | None = None) -> int:
     events = read_ledger(args.ledger)
     recorded = {event["pair"]: event for event in events if event.get("event") == "vol-score"}
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    key_prefix = ledger_key_symbol(RESEARCH_SYMBOL)
     new_events = []
     for timeframe, lines in sorted(timeframes.items()):
         baseline = models(lines, "baseline")[0]
@@ -191,6 +201,8 @@ def main(argv: list[str] | None = None) -> int:
                     {
                         "event": "vol-score",
                         "at": now,
+                        "symbol": RESEARCH_SYMBOL,
+                        "keyPrefix": key_prefix,
                         "pair": key,
                         "volVersion": line["volVersion"],
                         "reductionValidation": result["reduction"],
@@ -231,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         (
             event
             for event in events
-            if event.get("event") == "vol-open-test" and event.get("symbol") == RESEARCH_SYMBOL
+            if event.get("event") == "vol-open-test" and event_prefix(event) == key_prefix
         ),
         None,
     )
@@ -258,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
         tested = {
             event["pair"]
             for event in read_ledger(args.ledger)
-            if event.get("event") == "vol-test" and event.get("symbol") == RESEARCH_SYMBOL
+            if event.get("event") == "vol-test" and event_prefix(event) == key_prefix
         }
         for pair in opening["selected"]:
             timeframe, model = parse_pair(pair)
@@ -271,6 +283,7 @@ def main(argv: list[str] | None = None) -> int:
                         "event": "vol-test",
                         "at": now,
                         "symbol": RESEARCH_SYMBOL,
+                        "keyPrefix": key_prefix,
                         "pair": pair,
                         "timeframe": timeframe,
                         "model": model,

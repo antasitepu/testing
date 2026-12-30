@@ -24,10 +24,12 @@ def case(model, coefficients):
 
 
 def passed(symbol):
+    prefix = "EXNESS_XAUUSD" if symbol == "XAUUSD" else symbol
     return {
         "event": "vol-test",
         "symbol": symbol,
-        "pair": f"{symbol}:VOL:HAR_RANGE_SEASONAL@vol-v1|15m",
+        "keyPrefix": prefix,
+        "pair": f"{prefix}:VOL:HAR_RANGE_SEASONAL@vol-v1|15m",
         "passed": True,
     }
 
@@ -79,7 +81,10 @@ class ExportTest(unittest.TestCase):
         self.write_ledger(passed("XAUUSD"))
         code, output = self.run_main()
         self.assertEqual(code, 1)
-        self.assertIn("XAUUSDT:VOL:HAR_RANGE_SEASONAL@vol-v1|15m has no passing vol-test", output)
+        self.assertIn(
+            "XAUUSDT:VOL:HAR_RANGE_SEASONAL@vol-v1|15m has no passing vol-test",
+            output,
+        )
         self.assertFalse(self.out.exists())
 
     def test_a_confirmed_pair_is_exported_with_its_train_fit(self):
@@ -132,13 +137,17 @@ class ExportTest(unittest.TestCase):
         self.write_ledger(
             {
                 "event": "vol-score",
-                "pair": "XAUUSD:VOL:HAR_RANGE_SEASONAL@vol-v1|15m",
+                "pair": "EXNESS_XAUUSD:VOL:HAR_RANGE_SEASONAL@vol-v1|15m",
             }
         )
         code, output = self.run_main()
         self.assertEqual(code, 0, output)
         model = json.loads(self.out.read_text(encoding="utf-8"))
         self.assertEqual(model["symbol"], "XAUUSD")
+        self.assertEqual(
+            model["provenance"]["passedTests"][0],
+            "EXNESS_XAUUSD:VOL:HAR_RANGE_SEASONAL@vol-v1|15m:validation+test",
+        )
         self.assertIn("validationReduction", model["provenance"])
 
         failing = lines.copy()
@@ -197,7 +206,10 @@ class ExportTest(unittest.TestCase):
             encoding="utf-8",
         )
         self.write_ledger(
-            {"event": "vol-score", "pair": "XAUUSD:VOL:HAR_RANGE_SEASONAL@vol-v1|15m"}
+            {
+                "event": "vol-score",
+                "pair": "EXNESS_XAUUSD:VOL:HAR_RANGE_HARP_SEASONAL@vol-v1|15m",
+            }
         )
         code, output = self.run_main(
             "--model",
@@ -206,6 +218,10 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(code, 0, output)
         model = json.loads(self.out.read_text(encoding="utf-8"))
         self.assertEqual(model["model"], "HAR_RANGE_HARP_SEASONAL")
+        self.assertEqual(
+            model["provenance"]["passedTests"][0],
+            "EXNESS_XAUUSD:VOL:HAR_RANGE_HARP_SEASONAL@vol-v1|15m:validation+test",
+        )
 
 
 if __name__ == "__main__":
