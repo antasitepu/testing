@@ -381,11 +381,13 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
         expect(await element.evaluate(card => card.scrollWidth <= card.clientWidth)).toBe(true);
       }
     }
-    // The left stack ends above the TradingView logo; every card can be
-    // scrolled into view inside it, so nothing is out of reach on a short screen.
+    // The left stack sits at the bottom-left above the TradingView logo; every
+    // card can be scrolled into view inside it on short screens.
     const stack = page.locator(".chart-left-stack");
     const stackBox = await stack.boundingBox();
     const logoBox = await page.locator('a[href*="tradingview"]').first().boundingBox();
+    expect(stackBox.x).toBeLessThan(viewport.width / 2);
+    expect(stackBox.y + stackBox.height).toBeGreaterThan(viewport.height / 2);
     expect(stackBox.y + stackBox.height).toBeLessThanOrEqual(logoBox.y);
     for (const locator of await page
       .locator(".timeframe-overlays, .market-metric-card")

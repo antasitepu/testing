@@ -303,18 +303,19 @@ body,
 }
 
 .chart-left-stack {
+  --chart-left-stack-bottom: calc(max(10px, env(safe-area-inset-bottom)) + 54px);
   position: fixed;
   z-index: 20;
-  top: max(10px, env(safe-area-inset-top));
+  bottom: var(--chart-left-stack-bottom);
   left: max(12px, env(safe-area-inset-left));
   display: flex;
   flex-direction: column;
   gap: 6px;
   width: fit-content;
   max-width: min(300px, calc(100dvw - 124px));
-  /* Ends above the time axis and the TradingView logo; scrolls when the cards
+  /* Sits above the time axis and the TradingView logo; scrolls when the cards
      do not fit, so every card stays reachable on short screens. */
-  max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 64px);
+  max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - var(--chart-left-stack-bottom));
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -452,7 +453,7 @@ body,
 
 #notification-region {
   right: auto;
-  bottom: max(80px, calc(env(safe-area-inset-bottom) + 80px));
+  top: max(10px, env(safe-area-inset-top));
   left: max(10px, env(safe-area-inset-left));
 }
 
@@ -505,10 +506,13 @@ body,
   }
 
   .chart-left-stack {
-    top: var(--below-toolbar);
     left: max(6px, env(safe-area-inset-left));
-    max-height: calc(100dvh - var(--below-toolbar) - 64px);
+    max-height: calc(100dvh - var(--below-toolbar) - var(--chart-left-stack-bottom));
     width: min(88px, 27vw);
+  }
+
+  #notification-region {
+    top: var(--below-toolbar);
   }
 
   .chart-left-stack > *,
