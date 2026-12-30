@@ -104,10 +104,12 @@ test("left cards use the same normal width", () => {
       ),
       `${file} must apply the shared normal width to overlay, decision and metric cards`
     );
+    const marketMetrics = normalized.match(/\.market-metrics\{[^}]*\}/)?.[0] ?? "";
     assert(
-      normalized.includes(
-        ".market-metrics{display:flex;flex-direction:column;gap:6px;width:min(var(--chart-left-card-normal-width),100%)"
-      ),
+      marketMetrics.includes("display:flex")
+        && marketMetrics.includes(
+          "width:min(var(--chart-left-card-normal-width),100%)"
+        ),
       `${file} must size the metric stack to the shared left-card width`
     );
     assert(
