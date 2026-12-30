@@ -17,6 +17,9 @@ const SWING_RIGHT_BARS: usize = 2;
 const ATR_PERIOD: usize = 14;
 const RSI_PERIOD: usize = 14;
 const MIN_FVG_SIZE: (i64, u32) = (1, 2);
+const SD_MIN_BODY_ATR: (i64, u32) = (8, 1);
+const SD_MIN_RANGE_ATR: (i64, u32) = (1, 0);
+const SD_MAX_BASE_RANGE_ATR: (i64, u32) = (1, 0);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -30,6 +33,7 @@ pub struct ChartAreasDto {
     pub rsi_divergences: Vec<RsiDivergenceAreaDto>,
     pub session_ranges: Vec<SessionRangeAreaDto>,
     pub candlestick_patterns: Vec<CandlestickPatternAreaDto>,
+    pub supply_demand_zones: Vec<SupplyDemandZoneAreaDto>,
     pub ichimoku: Option<IchimokuAreaDto>,
     pub fibonacci: Option<FibonacciAreaDto>,
     pub pivot_points: Option<PivotPointsAreaDto>,
@@ -120,6 +124,18 @@ pub struct CandlestickPatternAreaDto {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct SupplyDemandZoneAreaDto {
+    pub id: String,
+    pub kind: &'static str,
+    pub low: String,
+    pub high: String,
+    pub start_time: i64,
+    pub confirmed_at: i64,
+    pub lifecycle: FactLifecycle,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct IchimokuPointDto {
     pub time: i64,
     pub value: String,
@@ -195,6 +211,7 @@ pub fn detect_chart_areas(
         rsi_divergences: Vec::new(),
         session_ranges: Vec::new(),
         candlestick_patterns: Vec::new(),
+        supply_demand_zones: Vec::new(),
         ichimoku: None,
         fibonacci: None,
         pivot_points: None,
@@ -430,6 +447,7 @@ pub fn detect_chart_areas(
             })
             .collect();
     dto.candlestick_patterns = candlestick_patterns(candles, limit.min(20));
+    dto.supply_demand_zones = supply_demand_zones(candles, &atr_output.values, limit.min(30));
     dto.ichimoku = ichimoku(candles);
     dto.fibonacci = fibonacci(&structure.swings);
     dto.pivot_points = pivot_points(daily_candles);
@@ -494,6 +512,92 @@ fn candlestick_patterns(candles: &[Candle], limit: usize) -> Vec<CandlestickPatt
         .into_iter()
         .rev()
         .collect()
+}
+
+fn supply_demand_zones(
+    candles: &[Candle],
+    atr_values: &[Option<Decimal>],
+    limit: usize,
+) -> Vec<SupplyDemandZoneAreaDto> {
+    if limit == 0 || candles.len() < 2 {
+        return Vec::new();
+    }
+    let min_body = Decimal::new(SD_MIN_BODY_ATR.0, SD_MIN_BODY_ATR.1);
+    let min_range = Decimal::new(SD_MIN_RANGE_ATR.0, SD_MIN_RANGE_ATR.1);
+    let max_base_range = Decimal::new(SD_MAX_BASE_RANGE_ATR.0, SD_MAX_BASE_RANGE_ATR.1);
+    let mut zones = Vec::new();
+    for index in 1..candles.len() {
+        let Some(atr) = atr_values.get(index).copied().flatten() else {
+            continue;
+        };
+        if atr <= Decimal::ZERO {
+            continue;
+        }
+        let candle = &candles[index];
+        let body = (candle.close - candle.open).abs();
+        let range = candle.high - candle.low;
+        if body <= Decimal::ZERO || body < atr * min_body || range < atr * min_range {
+            continue;
+        }
+        let kind = if candle.close > candle.open {
+            "DEMAND"
+        } else {
+            "SUPPLY"
+        };
+        let base = &candles[index - 1];
+        let base_range = base.high - base.low;
+        if base_range <= Decimal::ZERO || base_range > atr * max_base_range {
+            continue;
+        }
+        let lifecycle = supply_demand_lifecycle(kind, base.low, base.high, &candles[index + 1..]);
+        if lifecycle == FactLifecycle::Filled {
+            continue;
+        }
+        zones.push(SupplyDemandZoneAreaDto {
+            id: format!("sd-{}-{kind}", base.open_time),
+            kind,
+            low: base.low.to_string(),
+            high: base.high.to_string(),
+            start_time: base.open_time,
+            confirmed_at: candle.close_time,
+            lifecycle,
+        });
+    }
+    zones
+        .into_iter()
+        .rev()
+        .take(limit)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect()
+}
+
+fn supply_demand_lifecycle(
+    kind: &str,
+    low: Decimal,
+    high: Decimal,
+    future: &[Candle],
+) -> FactLifecycle {
+    let mut lifecycle = FactLifecycle::Confirmed;
+    for candle in future {
+        if kind == "DEMAND" {
+            if candle.low <= low {
+                return FactLifecycle::Filled;
+            }
+            if candle.low < high {
+                lifecycle = FactLifecycle::PartiallyFilled;
+            }
+        } else {
+            if candle.high >= high {
+                return FactLifecycle::Filled;
+            }
+            if candle.high > low {
+                lifecycle = FactLifecycle::PartiallyFilled;
+            }
+        }
+    }
+    lifecycle
 }
 
 fn period_extremes(candles: &[Candle], index: usize, period: usize) -> Option<(Decimal, Decimal)> {
@@ -708,8 +812,54 @@ fn pivot_points(daily_candles: &[Candle]) -> Option<PivotPointsAreaDto> {
 #[cfg(test)]
 mod tests {
     use super::detect_chart_areas;
+    use analysis_domain::FactLifecycle;
     use market_domain::{Candle, Symbol, Timeframe};
     use rust_decimal::Decimal;
+
+    fn sd_candle(open_time: i64, open: i64, high: i64, low: i64, close: i64) -> Candle {
+        Candle::new(
+            Symbol::new("XAUUSD").unwrap(),
+            Timeframe::M15,
+            open_time,
+            open_time + 899_999,
+            Decimal::new(open, 2),
+            Decimal::new(high, 2),
+            Decimal::new(low, 2),
+            Decimal::new(close, 2),
+        )
+        .unwrap()
+    }
+
+    fn zone_fixture(future_low: i64) -> Vec<Candle> {
+        let start = 1_791_158_400_000;
+        let mut candles: Vec<_> = (0..16)
+            .map(|index| sd_candle(start + index * 900_000, 10_000, 10_050, 9_950, 10_000))
+            .collect();
+        candles.push(sd_candle(
+            start + 16 * 900_000,
+            10_000,
+            10_040,
+            9_980,
+            10_010,
+        ));
+        candles.push(sd_candle(
+            start + 17 * 900_000,
+            10_010,
+            105_000,
+            10_000,
+            104_800,
+        ));
+        for offset in 0..3 {
+            candles.push(sd_candle(
+                start + (18 + offset) * 900_000,
+                104_500,
+                105_000,
+                future_low,
+                104_500,
+            ));
+        }
+        candles
+    }
 
     fn candle(open_time: i64, index: i64) -> Candle {
         let wave = (index % 8) - 4;
@@ -749,6 +899,46 @@ mod tests {
         assert_eq!(areas.session_ranges.len(), 1);
         assert!(areas.session_ranges[0].complete);
         serde_json::to_value(&areas).unwrap();
+    }
+
+    #[test]
+    fn detects_active_demand_zone_from_bullish_displacement() {
+        let areas = detect_chart_areas(
+            &Symbol::new("XAUUSD").unwrap(),
+            Timeframe::M15,
+            &zone_fixture(104_000),
+            &[],
+            30,
+        )
+        .unwrap();
+        let zone = areas
+            .supply_demand_zones
+            .iter()
+            .find(|zone| zone.kind == "DEMAND")
+            .expect("demand zone");
+        assert_eq!(zone.low, Decimal::new(9_980, 2).to_string());
+        assert_eq!(zone.high, Decimal::new(10_040, 2).to_string());
+        assert_eq!(zone.lifecycle, FactLifecycle::Confirmed);
+        let json = serde_json::to_value(&areas).unwrap();
+        assert!(!json["supplyDemandZones"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn filled_supply_demand_zone_is_not_returned() {
+        let areas = detect_chart_areas(
+            &Symbol::new("XAUUSD").unwrap(),
+            Timeframe::M15,
+            &zone_fixture(9_970),
+            &[],
+            30,
+        )
+        .unwrap();
+        assert!(
+            !areas
+                .supply_demand_zones
+                .iter()
+                .any(|zone| zone.kind == "DEMAND")
+        );
     }
 
     #[test]

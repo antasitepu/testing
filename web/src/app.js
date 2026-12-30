@@ -98,6 +98,7 @@ const bollingerButton = document.createElement("button");
 const chartAreasButton = document.createElement("button");
 const chartAreasPanel = document.createElement("div");
 const chartAreaFvgButton = document.createElement("button");
+const chartAreaSupplyDemandButton = document.createElement("button");
 const chartAreaLiquidityButton = document.createElement("button");
 const chartAreaStructureButton = document.createElement("button");
 const chartAreaSessionRangeButton = document.createElement("button");
@@ -216,6 +217,12 @@ function configureChartAreaButton(button, id, text, title) {
 }
 configureChartAreaButton(chartAreaFvgButton, "chart-fvg-toggle", "FVG", "Fair Value Gaps");
 configureChartAreaButton(
+  chartAreaSupplyDemandButton,
+  "chart-supply-demand-toggle",
+  "S/D",
+  "Supply and demand zones"
+);
+configureChartAreaButton(
   chartAreaLiquidityButton,
   "chart-liquidity-toggle",
   "LIQ",
@@ -277,6 +284,7 @@ configureChartAreaButton(
 );
 chartAreasPanel.append(
   chartAreaFvgButton,
+  chartAreaSupplyDemandButton,
   chartAreaLiquidityButton,
   chartAreaStructureButton,
   chartAreaSessionRangeButton,
@@ -355,6 +363,7 @@ chartAreas = new ChartAreasController({
   renderer: chartAreasRenderer,
   buttons: {
     fvg: chartAreaFvgButton,
+    supplyDemand: chartAreaSupplyDemandButton,
     liquidity: chartAreaLiquidityButton,
     structure: chartAreaStructureButton,
     sessionRange: chartAreaSessionRangeButton,

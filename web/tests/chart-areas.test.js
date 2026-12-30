@@ -48,6 +48,26 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
     fairValueGaps: [
       { id: "f1", direction: "BULLISH", low: "100", high: "101", startTime: 1_000_000 }
     ],
+    supplyDemandZones: [
+      {
+        id: "sd1",
+        kind: "DEMAND",
+        low: "99",
+        high: "100",
+        startTime: 1_000_000,
+        confirmedAt: 1_060_000,
+        lifecycle: "CONFIRMED"
+      },
+      {
+        id: "sd2",
+        kind: "SUPPLY",
+        low: "105",
+        high: "106",
+        startTime: 1_100_000,
+        confirmedAt: 1_160_000,
+        lifecycle: "CONFIRMED"
+      }
+    ],
     liquidityPools: [
       {
         id: "p1",
@@ -142,6 +162,7 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
     areas,
     visible: {
       fvg: true,
+      supplyDemand: true,
       liquidity: true,
       structure: true,
       sessionRange: true,
@@ -154,6 +175,7 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
   });
   assert.deepEqual([...new Set(created.map((zone) => zone.source))], [
     "chart-fvg",
+    "chart-supply-demand",
     "chart-liquidity",
     "chart-liquidity-sweep",
     "chart-structure",
@@ -173,6 +195,14 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
   ]);
   assert.equal(created.find((zone) => zone.source === "chart-fvg").label, "FVG ↑");
   assert.equal(
+    created.find((zone) => zone.levelKind === "demand-zone").label,
+    "Demand"
+  );
+  assert.equal(
+    created.find((zone) => zone.levelKind === "supply-zone").label,
+    "Supply"
+  );
+  assert.equal(
     created.find((zone) => zone.source === "chart-structure").label,
     "BOS ↑"
   );
@@ -186,6 +216,7 @@ test("chart areas renderer creates visible overlay zones and clears them", () =>
 test("chart areas controller toggles persist and only loads when visible", async () => {
   const buttons = {
     fvg: fakeButton(),
+    supplyDemand: fakeButton(),
     liquidity: fakeButton(),
     structure: fakeButton(),
     sessionRange: fakeButton(),

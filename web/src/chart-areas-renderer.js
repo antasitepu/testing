@@ -3,6 +3,8 @@ import { TIMEFRAME_SECONDS, overlayStartTime } from "./overlay-time.js";
 const COLORS = Object.freeze({
   fvgBullish: "rgba(34, 197, 94, 0.20)",
   fvgBearish: "rgba(239, 68, 68, 0.20)",
+  demandZone: "rgba(34, 197, 94, 0.16)",
+  supplyZone: "rgba(239, 68, 68, 0.16)",
   buyLiquidity: "rgba(245, 158, 11, 0.16)",
   sellLiquidity: "rgba(56, 189, 248, 0.16)",
   sweep: "rgba(168, 85, 247, 0.18)",
@@ -48,6 +50,23 @@ export class ChartAreasRenderer {
           source: "chart-fvg",
           minHeight: 10,
           fillOpacity: 0.18
+        });
+      }
+    }
+    if (visible.supplyDemand) {
+      for (const zone of areas.supplyDemandZones ?? []) {
+        const demand = String(zone.kind ?? "").toUpperCase() === "DEMAND";
+        this.add(zone.id, {
+          id: `sd:${zone.id}`,
+          low: numeric(zone.low),
+          high: numeric(zone.high),
+          startTime: overlayStartTime(zone.startTime, timeframe),
+          color: demand ? COLORS.demandZone : COLORS.supplyZone,
+          label: demand ? "Demand" : "Supply",
+          levelKind: demand ? "demand-zone" : "supply-zone",
+          source: "chart-supply-demand",
+          minHeight: 10,
+          fillOpacity: 0.14
         });
       }
     }

@@ -257,6 +257,26 @@ const server = http.createServer((request, response) => {
           confirmedAt: anchor + duration
         }
       ],
+      supplyDemandZones: [
+        {
+          id: "fixture-demand",
+          kind: "DEMAND",
+          low: "4105.00",
+          high: "4109.00",
+          startTime: anchor,
+          confirmedAt: anchor + duration,
+          lifecycle: "CONFIRMED"
+        },
+        {
+          id: "fixture-supply",
+          kind: "SUPPLY",
+          low: "4120.00",
+          high: "4124.00",
+          startTime: anchor + duration,
+          confirmedAt: anchor + 2 * duration,
+          lifecycle: "CONFIRMED"
+        }
+      ],
       liquidityPools: [
         {
           id: "fixture-liquidity",

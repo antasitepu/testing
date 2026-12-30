@@ -2,6 +2,7 @@ import { defaultStorage, readStorageItem, writeStorageItem } from "./browser-sto
 
 const LAYERS = Object.freeze([
   { key: "fvg", button: "fvg", storageKey: "gold-monitoring.chartAreas.fvg" },
+  { key: "supplyDemand", button: "supplyDemand", storageKey: "gold-monitoring.chartAreas.supplyDemand" },
   { key: "liquidity", button: "liquidity", storageKey: "gold-monitoring.chartAreas.liquidity" },
   { key: "structure", button: "structure", storageKey: "gold-monitoring.chartAreas.structure" },
   { key: "sessionRange", button: "sessionRange", storageKey: "gold-monitoring.chartAreas.sessionRange" },
