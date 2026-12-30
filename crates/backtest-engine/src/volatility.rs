@@ -41,15 +41,19 @@ pub enum VolModel {
     HarRangeSeasonal,
     HarRangeHarpSeasonal,
     HarRangeDownside,
+    AtrHarRange,
+    AtrHarRangeSeasonal,
 }
 
 impl VolModel {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::Atr14Cal,
         Self::HarRange,
         Self::HarRangeSeasonal,
         Self::HarRangeHarpSeasonal,
         Self::HarRangeDownside,
+        Self::AtrHarRange,
+        Self::AtrHarRangeSeasonal,
     ];
 
     pub fn name(self) -> &'static str {
@@ -59,6 +63,8 @@ impl VolModel {
             Self::HarRangeSeasonal => "HAR_RANGE_SEASONAL",
             Self::HarRangeHarpSeasonal => "HAR_RANGE_HARP_SEASONAL",
             Self::HarRangeDownside => "HAR_RANGE_DOWNSIDE",
+            Self::AtrHarRange => "ATR_HAR_RANGE",
+            Self::AtrHarRangeSeasonal => "ATR_HAR_RANGE_SEASONAL",
         }
     }
 
@@ -92,6 +98,15 @@ impl VolModel {
                 origin.ln_rm,
                 origin.ln_season,
                 origin.ln_downside,
+            ],
+            Self::AtrHarRange => vec![1.0, origin.x_atr, origin.ln_rd, origin.ln_rw, origin.ln_rm],
+            Self::AtrHarRangeSeasonal => vec![
+                1.0,
+                origin.x_atr,
+                origin.ln_rd,
+                origin.ln_rw,
+                origin.ln_rm,
+                origin.ln_season,
             ],
         }
     }

@@ -1723,6 +1723,12 @@ fn ict_smc_grid_includes_relaxed_sampling_candidates() {
         };
         parameters.target_selection == analysis_domain::IctTargetSelection::NearestQualifyingRr
     }));
+    assert!(ict.iter().any(|candidate| {
+        let PlanParameters::Ict(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.higher_timeframe.is_none()
+    }));
 }
 
 #[test]
@@ -1763,6 +1769,12 @@ fn qm_grid_includes_lower_minimum_rr_candidates() {
             return false;
         };
         parameters.scan_prior_swing_pairs
+    }));
+    assert!(candidates.iter().any(|candidate| {
+        let PlanParameters::Quasimodo(parameters) = &candidate.parameters else {
+            return false;
+        };
+        parameters.max_bars_valid == 40 && parameters.max_structure_age_bars == 40
     }));
 }
 
@@ -5204,6 +5216,41 @@ fn ict_candidates(timeframe: Timeframe) -> Vec<Candidate> {
             }
         }
     }
+    for fvg_selection in [
+        IctFvgSelection::NearestAfterDisplacement,
+        IctFvgSelection::AnyUnfilled,
+    ] {
+        for sweep_bias_mode in [IctSweepBiasMode::SameBias, IctSweepBiasMode::OppositeBias] {
+            for atr_buffer_multiplier in [Decimal::new(2, 1), Decimal::new(1, 1)] {
+                for entry_max_bars_valid in [10, 20, 30] {
+                    let label = format!(
+                        "ict-selfbias-fvg{}-sweep{}-rr1.5-atr{}-entry{}",
+                        ict_fvg_label(fvg_selection),
+                        ict_sweep_label(sweep_bias_mode),
+                        atr_buffer_multiplier,
+                        entry_max_bars_valid
+                    );
+                    candidates.push(Candidate {
+                        label,
+                        parameters: PlanParameters::Ict(IctParameters {
+                            higher_timeframe: None,
+                            fvg_selection,
+                            sweep_bias_mode,
+                            target_selection: analysis_domain::IctTargetSelection::NearestConfirmed,
+                            atr_period: 14,
+                            atr_buffer_multiplier,
+                            minimum_rr: Decimal::new(15, 1),
+                            bias_max_bars_valid: 20,
+                            sweep_max_bars_valid: 10,
+                            displacement_max_bars_valid: 5,
+                            entry_max_bars_valid,
+                            setup_age_limits: !matches!(timeframe, Timeframe::M30 | Timeframe::H1),
+                        }),
+                    });
+                }
+            }
+        }
+    }
     candidates
 }
 
@@ -5522,6 +5569,37 @@ fn qm_candidates() -> Vec<Candidate> {
                             max_entry_distance_atr,
                             min_head_shoulder_atr_fraction: Decimal::new(5, 1),
                             scan_prior_swing_pairs: true,
+                        }),
+                    });
+                }
+            }
+        }
+    }
+    for tolerance_atr_multiplier in [Decimal::new(35, 2), Decimal::new(5, 1)] {
+        for minimum_rr in [Decimal::new(12, 1), Decimal::new(15, 1)] {
+            for max_entry_distance_atr in [Decimal::new(2, 0), Decimal::new(5, 0)] {
+                for (max_structure_age_bars, max_bars_valid) in [(20, 20), (40, 40)] {
+                    let label = format!(
+                        "qm-zone10-tol{}-buf0.2-rr{}-age{}-dist{}-hold{}",
+                        tolerance_atr_multiplier,
+                        minimum_rr,
+                        max_structure_age_bars,
+                        max_entry_distance_atr,
+                        max_bars_valid
+                    );
+                    candidates.push(Candidate {
+                        label,
+                        parameters: PlanParameters::Quasimodo(QuasimodoParameters {
+                            minimum_zone_ticks: 10,
+                            tolerance_atr_multiplier,
+                            atr_period: 14,
+                            atr_buffer_multiplier: Decimal::new(2, 1),
+                            minimum_rr,
+                            max_bars_valid,
+                            max_structure_age_bars,
+                            max_entry_distance_atr,
+                            min_head_shoulder_atr_fraction: Decimal::new(5, 1),
+                            scan_prior_swing_pairs: false,
                         }),
                     });
                 }

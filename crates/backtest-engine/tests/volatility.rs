@@ -269,7 +269,7 @@ fn evaluate_fits_on_train_and_scores_every_window() {
     let report = evaluate(&candles, &atr, &ready, &windows, Timeframe::H1).unwrap();
 
     assert_eq!(report.profile.len(), 24);
-    assert_eq!(report.lines.len(), 15);
+    assert_eq!(report.lines.len(), 21);
     let origins = collect_origins(&candles, &atr, &ready, &windows, Timeframe::H1).unwrap();
     for line in &report.lines {
         assert_eq!(line.status, "OK", "{line:?}");
@@ -285,6 +285,8 @@ fn evaluate_fits_on_train_and_scores_every_window() {
             "HAR_RANGE" => 4,
             "HAR_RANGE_SEASONAL" | "HAR_RANGE_HARP_SEASONAL" => 5,
             "HAR_RANGE_DOWNSIDE" => 6,
+            "ATR_HAR_RANGE" => 5,
+            "ATR_HAR_RANGE_SEASONAL" => 6,
             other => panic!("unexpected model {other}"),
         };
         assert_eq!(line.coefficients.len(), expected_columns);
