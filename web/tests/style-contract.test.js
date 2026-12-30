@@ -133,8 +133,13 @@ test("timeframe overlay card keeps the visible timeframe column", () => {
       `${file} must keep TF Overlay as TF plus Overlay columns`
     );
     assert(
-      normalized.includes("grid-template-columns:34pxminmax(max-content,1fr)"),
+      normalized.includes("grid-template-columns:34pxminmax(0,1fr)"),
       `${file} must keep the shared two-column card grid available for TF Overlay`
+    );
+    assert(
+      normalized.includes("overflow-wrap:anywhere")
+        && normalized.includes("text-overflow:clip"),
+      `${file} must wrap card values instead of truncating them`
     );
   }
 });

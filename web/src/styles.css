@@ -348,13 +348,13 @@ body,
 .market-metric-card__header,
 .market-metric-card__row {
   display: grid;
-  grid-template-columns: 34px minmax(max-content, 1fr);
+  grid-template-columns: 34px minmax(0, 1fr);
   gap: 7px;
   width: 100%;
   max-width: 100%;
   min-height: 22px;
   align-items: center;
-  padding: 0 7px;
+  padding: 3px 7px;
 }
 
 .timeframe-overlays__header,
@@ -402,11 +402,12 @@ body,
 .decision-card__header > span:last-child,
 .market-metric-card__header span:last-child {
   min-width: 0;
-  max-width: 184px;
-  overflow: hidden;
+  max-width: 100%;
+  overflow: visible;
   color: #d5d9df;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  white-space: normal;
 }
 
 .decision-card__header {
@@ -440,7 +441,8 @@ body,
 
 .decision-card__level {
   display: block;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .decision-card__row[data-action="ENTRY"] > span:first-child {
