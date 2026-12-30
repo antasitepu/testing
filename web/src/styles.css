@@ -23,7 +23,7 @@ body,
   --plan-mean-reversion: #f97316;
   --chart-price-axis-width: 56px;
   --chart-overlay-label-column-width: 112px;
-  --chart-left-card-normal-width: 164px;
+  --chart-left-card-normal-width: 136px;
 }
 
 #app,

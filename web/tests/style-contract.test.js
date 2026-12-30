@@ -95,7 +95,7 @@ test("left cards use the same normal width", () => {
     const normalized = normalizeCss(css);
 
     assert(
-      normalized.includes("--chart-left-card-normal-width:164px"),
+      normalized.includes("--chart-left-card-normal-width:136px"),
       `${file} must define the shared normal left-card width`
     );
     assert(
