@@ -9,6 +9,7 @@ on:
   workflow_run:
     workflows:
       - backtest
+      - bias-backtest
       - tuning
       - range-forecast
     types:

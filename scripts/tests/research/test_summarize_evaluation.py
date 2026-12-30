@@ -283,6 +283,65 @@ class VolatilitySummaryTest(unittest.TestCase):
             self.assertEqual(rows[0]["mse"], "0.123")
 
 
+class BiasBacktestSummaryTest(unittest.TestCase):
+    def test_extracts_bias_backtest_rows_in_window_horizon_bucket_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            root.mkdir()
+            rows = [
+                {
+                    "window": "validation",
+                    "horizonBars": 8,
+                    "bucket": "ALL",
+                    "decisions": 100,
+                    "up": 45,
+                    "down": 40,
+                    "neutral": 15,
+                    "directional": 85,
+                    "correct": 51,
+                    "accuracy": 60.0,
+                    "meanForwardReturnPct": 0.02,
+                    "meanDirectionalReturnPct": 0.05,
+                    "meanUpReturnPct": 0.1,
+                    "meanDownReturnPct": -0.03,
+                },
+                {
+                    "window": "train",
+                    "horizonBars": 4,
+                    "bucket": "40-59",
+                    "decisions": 20,
+                    "up": 10,
+                    "down": 8,
+                    "neutral": 2,
+                    "directional": 18,
+                    "correct": 9,
+                    "accuracy": 50.0,
+                    "meanForwardReturnPct": None,
+                    "meanDirectionalReturnPct": 0.01,
+                    "meanUpReturnPct": 0.02,
+                    "meanDownReturnPct": -0.01,
+                },
+            ]
+            (root / "diagnostics-market_bias_backtest.log").write_text(
+                "\n".join(
+                    ["BIAS_BACKTEST," + json.dumps(row) for row in rows] + ["BIAS_BACKTEST_META,{}"]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            output = Path(directory) / "summary"
+            written = summary.summarize(root, output)
+            self.assertEqual([path.name for path in written], ["bias-summary.csv"])
+            parsed = read_csv(output / "bias-summary.csv")
+            self.assertEqual(
+                [(row["window"], row["horizonBars"], row["bucket"]) for row in parsed],
+                [("train", "4", "40-59"), ("validation", "8", "ALL")],
+            )
+            self.assertEqual(parsed[0]["accuracy"], "50.0")
+            self.assertEqual(parsed[0]["meanForwardReturnPct"], "")
+            self.assertEqual(parsed[1]["meanDirectionalReturnPct"], "0.05")
+
+
 class StagedSummaryTest(unittest.TestCase):
     def test_reads_decision_candidate_and_notional_metrics(self):
         with tempfile.TemporaryDirectory() as directory:

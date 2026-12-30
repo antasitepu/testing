@@ -4,6 +4,11 @@ use super::replay_support::{
     has_recent_gap, load_history as load_replay_history,
 };
 use super::*;
+use crate::market_bias::{MARKET_BIAS_TIMEFRAMES, MarketBiasInput, analyze_market_bias};
+use crate::market_bias_backtest::{
+    BIAS_BACKTEST_HORIZONS, BIAS_BACKTEST_LOOKBACK, BIAS_BACKTEST_MIN_BARS, BiasForwardSample,
+    summarize_bias_backtest,
+};
 use crate::tuning_protocol::{
     ChronologicalBoundaries, LOW_TIMEFRAMES, ProfileEvidence, StageMetrics, TuningStage,
     evaluate_promotion,
@@ -2766,6 +2771,204 @@ async fn print_qm_gate_breakdown_from_database() {
             target_ahead
         );
     }
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "manual market bias backtest; requires DATABASE_URL and local candle history"]
+async fn print_market_bias_backtest_from_database() {
+    use rust_decimal::prelude::ToPrimitive;
+
+    let _ = dotenvy::dotenv();
+    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL is required");
+    let max_bars = std::env::var("GOLD_TUNING_MAX_BARS")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .unwrap_or(100_000);
+    let max_bars = usize::try_from(max_bars).expect("positive GOLD_TUNING_MAX_BARS");
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect database");
+    let symbol = tuning_symbol();
+    let cutoff = match std::env::var("GOLD_TUNING_CUTOFF")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+    {
+        Some(value) => value,
+        None => common_closed_candle_cutoff(&pool, &symbol).await,
+    };
+    let include_test = matches!(
+        std::env::var("GOLD_BIAS_INCLUDE_TEST")
+            .unwrap_or_default()
+            .to_ascii_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    );
+    let overrides = crate::session_history::parse_session_overrides(
+        include_str!("../../../../config/commodity-session-overrides.json"),
+        "COMMODITY",
+    )
+    .expect("parse bias backtest session overrides");
+    let loader = crate::tuning_dataset::TuningDatasetLoader::new(
+        pool.clone(),
+        "commodity-session-policy-v2",
+        overrides.version,
+    );
+    let mut histories = std::collections::BTreeMap::new();
+    for timeframe in [
+        Timeframe::H4,
+        Timeframe::H1,
+        Timeframe::M15,
+        Timeframe::M5,
+        Timeframe::D1,
+    ] {
+        let before = cutoff - timeframe.duration_ms() + 2;
+        let dataset = loader
+            .load(&symbol, timeframe, Some(before), max_bars)
+            .await
+            .unwrap_or_else(|error| panic!("load {} history: {error}", timeframe.as_str()));
+        println!(
+            "{}",
+            crate::tuning_dataset::dataset_audit_line(&dataset.audit)
+        );
+        histories.insert(timeframe, dataset.candles);
+    }
+    let dates: backtest_engine::edge::ResearchWindowDates = serde_json::from_str(include_str!(
+        "../../../../config/research-windows-xauusd.json"
+    ))
+    .expect("parse research windows");
+    let windows = backtest_engine::edge::ResearchWindows::from_dates(&dates)
+        .expect("research windows in ascending order");
+    let h1 = histories.get(&Timeframe::H1).cloned().unwrap_or_default();
+    let daily = histories.get(&Timeframe::D1).cloned().unwrap_or_default();
+    println!(
+        "BIAS_BACKTEST_META,{}",
+        serde_json::json!({
+            "symbol": symbol.as_str(),
+            "decisionTimeframe": "1h",
+            "timeframes": ["4h", "1h", "15m", "5m"],
+            "horizons": BIAS_BACKTEST_HORIZONS,
+            "lookback": BIAS_BACKTEST_LOOKBACK,
+            "minBarsPerTimeframe": BIAS_BACKTEST_MIN_BARS,
+            "cutoff": cutoff,
+            "includeTest": include_test,
+            "windows": {
+                "trainStart": windows.train_start,
+                "validationStart": windows.validation_start,
+                "testStart": windows.test_start,
+                "vaultStart": windows.vault_start
+            }
+        })
+    );
+    let mut samples: std::collections::BTreeMap<(&'static str, usize), Vec<BiasForwardSample>> =
+        std::collections::BTreeMap::new();
+    let mut decisions_total = 0_usize;
+    let mut skipped_no_inputs = 0_usize;
+    for (index, candle) in h1.iter().enumerate() {
+        let Some(window) = windows.window_of(candle.close_time) else {
+            continue;
+        };
+        let window_label = match window {
+            backtest_engine::edge::ResearchWindow::Train => "train",
+            backtest_engine::edge::ResearchWindow::Validation => "validation",
+            backtest_engine::edge::ResearchWindow::Test if include_test => "test",
+            backtest_engine::edge::ResearchWindow::Test => continue,
+        };
+        let has_horizon = BIAS_BACKTEST_HORIZONS.iter().any(|horizon| {
+            h1.get(index + horizon)
+                .is_some_and(|future| windows.window_of(future.close_time) == Some(window))
+        });
+        if !has_horizon {
+            continue;
+        }
+        let daily_end = daily.partition_point(|c| c.close_time <= candle.close_time);
+        let daily_slice = if daily_end > 0 {
+            &daily[daily_end.saturating_sub(2)..daily_end]
+        } else {
+            &daily[0..0]
+        };
+        let mut prepared = Vec::new();
+        for (timeframe, weight) in MARKET_BIAS_TIMEFRAMES {
+            let Some(history) = histories.get(&timeframe) else {
+                continue;
+            };
+            let end = history.partition_point(|c| c.close_time <= candle.close_time);
+            if end < BIAS_BACKTEST_MIN_BARS {
+                continue;
+            }
+            let start = end.saturating_sub(BIAS_BACKTEST_LOOKBACK);
+            let slice = &history[start..end];
+            let Ok(areas) =
+                crate::chart_areas::detect_chart_areas(&symbol, timeframe, slice, daily_slice, 30)
+            else {
+                continue;
+            };
+            let support_resistance =
+                crate::support_resistance::detect_support_resistance_zones(slice, 20)
+                    .unwrap_or_default();
+            prepared.push((timeframe, weight, slice, areas, support_resistance));
+        }
+        if prepared.is_empty() {
+            skipped_no_inputs += 1;
+            continue;
+        }
+        let inputs = prepared
+            .iter()
+            .map(
+                |(timeframe, weight, candles, areas, support_resistance)| MarketBiasInput {
+                    timeframe: *timeframe,
+                    weight: *weight,
+                    candles,
+                    areas,
+                    support_resistance,
+                },
+            )
+            .collect::<Vec<_>>();
+        let bias = analyze_market_bias(&symbol, &inputs);
+        decisions_total += 1;
+        for horizon in BIAS_BACKTEST_HORIZONS {
+            let Some(future) = h1.get(index + horizon) else {
+                continue;
+            };
+            if windows.window_of(future.close_time) != Some(window) || candle.close <= Decimal::ZERO
+            {
+                continue;
+            }
+            let return_pct = ((future.close - candle.close) / candle.close)
+                .to_f64()
+                .unwrap_or(0.0)
+                * 100.0;
+            samples
+                .entry((window_label, horizon))
+                .or_default()
+                .push(BiasForwardSample {
+                    direction: bias.direction,
+                    confidence: bias.confidence,
+                    return_pct,
+                });
+        }
+    }
+    for window in ["train", "validation", "test"] {
+        for horizon in BIAS_BACKTEST_HORIZONS {
+            if let Some(items) = samples.get(&(window, horizon)) {
+                for row in summarize_bias_backtest(window, horizon, items) {
+                    println!(
+                        "BIAS_BACKTEST,{}",
+                        serde_json::to_string(&row).expect("serialize bias backtest row")
+                    );
+                }
+            }
+        }
+    }
+    println!(
+        "BIAS_BACKTEST_PROGRESS,{}",
+        serde_json::json!({
+            "decisions": decisions_total,
+            "skippedNoInputs": skipped_no_inputs
+        })
+    );
     pool.close().await;
 }
 
