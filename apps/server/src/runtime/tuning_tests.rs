@@ -2962,6 +2962,7 @@ async fn print_market_bias_backtest_from_database() {
             .collect::<Vec<_>>();
         let bias = analyze_market_bias(&symbol, &inputs);
         decisions_total += 1;
+        let mut horizon_returns = Vec::new();
         for horizon in BIAS_BACKTEST_HORIZONS {
             let Some(future) = h1.get(index + horizon) else {
                 continue;
@@ -2974,6 +2975,7 @@ async fn print_market_bias_backtest_from_database() {
                 .to_f64()
                 .unwrap_or(0.0)
                 * 100.0;
+            horizon_returns.push((horizon, return_pct));
             samples
                 .entry((window_label, horizon))
                 .or_default()
@@ -2983,6 +2985,35 @@ async fn print_market_bias_backtest_from_database() {
                     return_pct,
                 });
         }
+        let sample_timeframes: Vec<_> = bias
+            .timeframes
+            .iter()
+            .map(|row| {
+                serde_json::json!({
+                    "timeframe": row.timeframe.as_str(),
+                    "weight": row.weight,
+                    "score": row.score
+                })
+            })
+            .collect();
+        let sample_returns: Vec<_> = horizon_returns
+            .iter()
+            .map(|(horizon, return_pct)| {
+                serde_json::json!({"horizon": horizon, "returnPct": return_pct})
+            })
+            .collect();
+        println!(
+            "BIAS_SAMPLE,{}",
+            serde_json::json!({
+                "window": window_label,
+                "time": candle.close_time,
+                "direction": bias.direction,
+                "score": bias.score,
+                "confidence": bias.confidence,
+                "timeframes": sample_timeframes,
+                "returns": sample_returns
+            })
+        );
     }
     for window in ["train", "validation", "test"] {
         for horizon in BIAS_BACKTEST_HORIZONS {
