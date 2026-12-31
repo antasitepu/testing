@@ -1180,8 +1180,10 @@ fn combine_sides(
 mod tests {
     use super::*;
     use crate::chart_areas::{
-        FairValueGapAreaDto, RsiDivergenceAreaDto, StructureEventAreaDto, SupplyDemandZoneAreaDto,
+        FairValueGapAreaDto, LiquiditySweepAreaDto, RsiDivergenceAreaDto, StructureEventAreaDto,
+        SupplyDemandZoneAreaDto,
     };
+    use crate::market_bias_v1::{MARKET_BIAS_V1_VERSION, analyze_market_bias_v1};
     use crate::support_resistance::SupportResistanceZoneDto;
     use analysis_core::FairValueGapDirection;
     use analysis_domain::FactLifecycle;
@@ -1451,6 +1453,44 @@ mod tests {
                 .any(|factor| factor.kind == "trend_regime"
                     && factor.direction == MarketBiasDirection::Up)
         );
+    }
+
+    #[test]
+    fn v1_v2_comparison_shows_freshness_difference_on_stale_structure() {
+        let h4_candles = candles(4_100);
+        let mut h4_areas = empty_areas(Timeframe::H4);
+        let stale = last_close_time() - 60 * Timeframe::H4.duration_ms();
+        h4_areas.structure_events.push(StructureEventAreaDto {
+            id: "structure-stale".to_owned(),
+            kind: "BOS",
+            direction: Direction::Buy,
+            level: "4080".to_owned(),
+            confirmation_close: "4090".to_owned(),
+            candle_open_time: stale,
+            confirmed_at: stale,
+        });
+        h4_areas.liquidity_sweeps.push(LiquiditySweepAreaDto {
+            id: "sweep-stale".to_owned(),
+            direction: Direction::Buy,
+            extreme: "4090".to_owned(),
+            sweep_candle_open_time: stale,
+            confirmed_at: stale,
+        });
+        let inputs = [MarketBiasInput {
+            timeframe: Timeframe::H4,
+            weight: 4,
+            candles: &h4_candles,
+            areas: &h4_areas,
+            support_resistance: &[],
+        }];
+
+        let v1 = analyze_market_bias_v1(&symbol(), &inputs);
+        let v2 = analyze_market_bias(&symbol(), &inputs);
+
+        assert_eq!(v1.model_version, MARKET_BIAS_V1_VERSION);
+        assert_eq!(v2.model_version, MARKET_BIAS_MODEL_VERSION);
+        assert_eq!(v1.direction, MarketBiasDirection::Up);
+        assert_eq!(v2.direction, MarketBiasDirection::Neutral);
     }
 
     #[test]

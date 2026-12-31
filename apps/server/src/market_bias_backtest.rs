@@ -29,6 +29,8 @@ pub struct BiasForwardSample {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BiasBacktestRow {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<&'static str>,
     pub window: &'static str,
     pub horizon_bars: usize,
     pub bucket: &'static str,
@@ -138,6 +140,7 @@ fn summarize_bucket(
         _ => None,
     };
     BiasBacktestRow {
+        model: None,
         window,
         horizon_bars,
         bucket,
@@ -157,6 +160,23 @@ fn summarize_bucket(
         log_loss,
         calibration_error,
     }
+}
+
+/// Same aggregation as `summarize_bias_backtest`, tagged with the model name
+/// so evaluation can write a model-by-model comparison CSV.
+pub fn summarize_bias_comparison(
+    window: &'static str,
+    horizon_bars: usize,
+    model: &'static str,
+    samples: &[BiasForwardSample],
+) -> Vec<BiasBacktestRow> {
+    summarize_bias_backtest(window, horizon_bars, samples)
+        .into_iter()
+        .map(|row| BiasBacktestRow {
+            model: Some(model),
+            ..row
+        })
+        .collect()
 }
 
 fn round6(value: f64) -> f64 {

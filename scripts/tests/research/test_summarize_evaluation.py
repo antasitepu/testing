@@ -351,6 +351,51 @@ class BiasBacktestSummaryTest(unittest.TestCase):
             self.assertEqual(parsed[1]["calibrationError"], "2.0")
 
 
+class BiasComparisonSummaryTest(unittest.TestCase):
+    def test_writes_model_comparison_rows_side_by_side(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "tree"
+            root.mkdir()
+            row = lambda model, accuracy: {
+                "model": model,
+                "window": "validation",
+                "horizonBars": 8,
+                "bucket": "ALL",
+                "decisions": 100,
+                "up": 45,
+                "down": 40,
+                "neutral": 15,
+                "directional": 85,
+                "correct": 51,
+                "accuracy": accuracy,
+                "meanForwardReturnPct": 0.02,
+                "meanDirectionalReturnPct": 0.05,
+                "meanUpReturnPct": 0.1,
+                "meanDownReturnPct": -0.03,
+                "meanConfidence": 54.0,
+                "brierScore": 0.245,
+                "logLoss": 0.684,
+                "calibrationError": 2.0,
+            }
+            (root / "diagnostics-market_bias_backtest.log").write_text(
+                "\n".join(
+                    [
+                        "BIAS_COMPARE," + json.dumps(row("v2", 60.0)),
+                        "BIAS_COMPARE," + json.dumps(row("v1", 50.0)),
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            output = Path(directory) / "summary"
+            written = summary.summarize(root, output)
+            self.assertEqual([path.name for path in written], ["bias-comparison.csv"])
+            parsed = read_csv(output / "bias-comparison.csv")
+            self.assertEqual([item["model"] for item in parsed], ["v1", "v2"])
+            self.assertEqual([item["accuracy"] for item in parsed], ["50.0", "60.0"])
+            self.assertEqual(parsed[1]["brierScore"], "0.245")
+
+
 class StagedSummaryTest(unittest.TestCase):
     def test_reads_decision_candidate_and_notional_metrics(self):
         with tempfile.TemporaryDirectory() as directory:

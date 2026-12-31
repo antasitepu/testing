@@ -9,8 +9,9 @@ use crate::market_bias::{
 };
 use crate::market_bias_backtest::{
     BIAS_BACKTEST_HORIZONS, BIAS_BACKTEST_LOOKBACK, BIAS_BACKTEST_MIN_BARS, BiasForwardSample,
-    summarize_bias_backtest,
+    summarize_bias_backtest, summarize_bias_comparison,
 };
+use crate::market_bias_v1::analyze_market_bias_v1;
 use crate::tuning_protocol::{
     ChronologicalBoundaries, LOW_TIMEFRAMES, ProfileEvidence, StageMetrics, TuningStage,
     evaluate_promotion,
@@ -2898,6 +2899,8 @@ async fn print_market_bias_backtest_from_database() {
     );
     let mut samples: std::collections::BTreeMap<(&'static str, usize), Vec<BiasForwardSample>> =
         std::collections::BTreeMap::new();
+    let mut samples_v1: std::collections::BTreeMap<(&'static str, usize), Vec<BiasForwardSample>> =
+        std::collections::BTreeMap::new();
     let mut decisions_total = 0_usize;
     let mut skipped_no_inputs = 0_usize;
     for (index, candle) in h1.iter().enumerate() {
@@ -2961,6 +2964,7 @@ async fn print_market_bias_backtest_from_database() {
             )
             .collect::<Vec<_>>();
         let bias = analyze_market_bias(&symbol, &inputs);
+        let bias_v1 = analyze_market_bias_v1(&symbol, &inputs);
         decisions_total += 1;
         let mut horizon_returns = Vec::new();
         for horizon in BIAS_BACKTEST_HORIZONS {
@@ -2982,6 +2986,14 @@ async fn print_market_bias_backtest_from_database() {
                 .push(BiasForwardSample {
                     direction: bias.direction,
                     confidence: bias.confidence,
+                    return_pct,
+                });
+            samples_v1
+                .entry((window_label, horizon))
+                .or_default()
+                .push(BiasForwardSample {
+                    direction: bias_v1.direction,
+                    confidence: bias_v1.confidence,
                     return_pct,
                 });
         }
@@ -3007,9 +3019,12 @@ async fn print_market_bias_backtest_from_database() {
             serde_json::json!({
                 "window": window_label,
                 "time": candle.close_time,
-                "direction": bias.direction,
-                "score": bias.score,
-                "confidence": bias.confidence,
+                "v1Direction": bias_v1.direction,
+                "v1Score": bias_v1.score,
+                "v1Confidence": bias_v1.confidence,
+                "v2Direction": bias.direction,
+                "v2Score": bias.score,
+                "v2Confidence": bias.confidence,
                 "timeframes": sample_timeframes,
                 "returns": sample_returns
             })
@@ -3022,6 +3037,20 @@ async fn print_market_bias_backtest_from_database() {
                     println!(
                         "BIAS_BACKTEST,{}",
                         serde_json::to_string(&row).expect("serialize bias backtest row")
+                    );
+                }
+                for row in summarize_bias_comparison(window, horizon, "v2", items) {
+                    println!(
+                        "BIAS_COMPARE,{}",
+                        serde_json::to_string(&row).expect("serialize bias comparison row")
+                    );
+                }
+            }
+            if let Some(items) = samples_v1.get(&(window, horizon)) {
+                for row in summarize_bias_comparison(window, horizon, "v1", items) {
+                    println!(
+                        "BIAS_COMPARE,{}",
+                        serde_json::to_string(&row).expect("serialize bias comparison row")
                     );
                 }
             }

@@ -125,6 +125,8 @@ BIAS_COLUMNS = [
     "calibrationError",
 ]
 
+BIAS_COMPARE_COLUMNS = ["model", *BIAS_COLUMNS]
+
 STAGED_COLUMNS = [
     "plan",
     "timeframe",
@@ -609,6 +611,47 @@ def summarize_bias(root: Path) -> list[dict[str, str]]:
     return sorted(rows.values(), key=order)
 
 
+def summarize_bias_comparison(root: Path) -> list[dict[str, str]]:
+    rows: dict[tuple[str, str, str, str], dict[str, str]] = {}
+    for log_path in sorted(root.rglob("diagnostics-*.log")):
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if not line.startswith("BIAS_COMPARE,"):
+                continue
+            value = json.loads(line.split(",", 1)[1])
+            key = (
+                str(value.get("model", "")),
+                str(value.get("window", "")),
+                str(value.get("horizonBars", "")),
+                str(value.get("bucket", "")),
+            )
+            row = {
+                "model": key[0],
+                "window": key[1],
+                "horizonBars": key[2],
+                "bucket": key[3],
+            }
+            for column in BIAS_COLUMNS[3:]:
+                cell = value.get(column)
+                row[column] = "" if cell is None else str(cell)
+            rows[key] = row
+
+    def order(row: dict[str, str]) -> tuple[int, int, int, str]:
+        windows = {"train": 0, "validation": 1, "test": 2}
+        buckets = {"ALL": 0, "0-39": 1, "40-59": 2, "60-79": 3, "80-100": 4}
+        try:
+            horizon = int(row["horizonBars"])
+        except ValueError:
+            horizon = 0
+        return (
+            windows.get(row["window"], 9),
+            horizon,
+            buckets.get(row["bucket"], 9),
+            row["model"],
+        )
+
+    return sorted(rows.values(), key=order)
+
+
 def summarize_staged(root: Path) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for decision_path in sorted(root.rglob("decision.txt")):
@@ -687,6 +730,11 @@ def summarize(root: Path, output_dir: Path) -> list[Path]:
     if bias_rows:
         path = output_dir / "bias-summary.csv"
         _write_csv(path, BIAS_COLUMNS, bias_rows)
+        written.append(path)
+    bias_comparison_rows = summarize_bias_comparison(root)
+    if bias_comparison_rows:
+        path = output_dir / "bias-comparison.csv"
+        _write_csv(path, BIAS_COMPARE_COLUMNS, bias_comparison_rows)
         written.append(path)
     exit_rows, session_rows = summarize_trade_diagnostics(root)
     if exit_rows:
