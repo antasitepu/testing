@@ -29,6 +29,7 @@ pub const MARKET_BIAS_TIMEFRAMES: [(Timeframe, i32); 4] = [
 ];
 
 const DIRECTION_THRESHOLD: i32 = 15;
+const MIN_DIRECTION_SCORE: i32 = 50;
 const STRUCTURE_WEIGHT: i32 = 3;
 const SUPPLY_DEMAND_WEIGHT: i32 = 3;
 const FVG_WEIGHT: i32 = 2;
@@ -300,7 +301,20 @@ pub fn analyze_market_bias(symbol: &Symbol, inputs: &[MarketBiasInput<'_>]) -> M
             adjusted_score *= 1.05;
         }
     }
-    let score = adjusted_score.round().clamp(-100.0, 100.0) as i32;
+    let score = if adjusted_score != 0.0 {
+        match high_rows.first() {
+            Some((_, top_score))
+                if *top_score != 0 && f64::from(*top_score).signum() == adjusted_score.signum() =>
+            {
+                adjusted_score
+            }
+            Some(_) => 0.0,
+            None => adjusted_score,
+        }
+    } else {
+        0.0
+    };
+    let score = score.round().clamp(-100.0, 100.0) as i32;
     let threshold = effective_threshold(avg_coverage);
     let direction = MarketBiasDirection::from_score(score, threshold);
 
@@ -402,10 +416,8 @@ pub fn analyze_market_bias(symbol: &Symbol, inputs: &[MarketBiasInput<'_>]) -> M
     }
 }
 
-fn effective_threshold(coverage: f64) -> i32 {
-    (f64::from(DIRECTION_THRESHOLD) / coverage.clamp(0.5, 1.0))
-        .round()
-        .max(1.0) as i32
+fn effective_threshold(_coverage: f64) -> i32 {
+    MIN_DIRECTION_SCORE
 }
 
 fn apply_higher_timeframe_zone_confluence(rows: &mut [TimeframeScore]) {
