@@ -1801,6 +1801,36 @@ fn qm_grid_includes_lower_minimum_rr_candidates() {
 }
 
 #[test]
+fn qm_choch_sample_recovery_candidates_are_pre_registered() {
+    let candidates = qm_candidates();
+    assert!(candidates.iter().any(|candidate| {
+        candidate.label == "qm-choch-tol0.35-buf0.2-rr1.2-age40-dist5-hold40-hs0.15-priorpairs"
+            && matches!(
+                &candidate.parameters,
+                PlanParameters::Quasimodo(parameters)
+                    if parameters.include_choch
+                        && parameters.scan_prior_swing_pairs
+                        && parameters.max_structure_age_bars == 40
+                        && parameters.max_bars_valid == 40
+                        && parameters.min_head_shoulder_atr_fraction == Decimal::new(15, 2)
+                        && parameters.max_entry_distance_atr == Decimal::new(5, 0)
+            )
+    }));
+    let recovery_count = candidates
+        .iter()
+        .filter(|candidate| {
+            matches!(
+                &candidate.parameters,
+                PlanParameters::Quasimodo(parameters)
+                    if parameters.include_choch
+                        && matches!(parameters.max_structure_age_bars, 30 | 40)
+            )
+        })
+        .count();
+    assert_eq!(recovery_count, 32);
+}
+
+#[test]
 fn trend_mean_grid_includes_runtime_safe_candidates() {
     let trend = trend_breakout_candidates(Timeframe::M1);
     assert!(trend.iter().any(|candidate| {
@@ -5926,6 +5956,48 @@ fn qm_candidates() -> Vec<Candidate> {
                     include_choch: true,
                 }),
             });
+        }
+    }
+    // Pre-registered 2026-12-31 sample-recovery grid for QM 30m. It only
+    // combines the CHoCH candidate with longer structure age/hold horizons,
+    // a looser head/shoulder separation, and prior swing-pair scanning.
+    for tolerance_atr_multiplier in [Decimal::new(35, 2), Decimal::new(5, 1)] {
+        for minimum_rr in [Decimal::new(12, 1), Decimal::new(15, 1)] {
+            for (max_structure_age_bars, max_bars_valid) in [(30, 30), (40, 40)] {
+                for min_head_shoulder_atr_fraction in [Decimal::new(15, 2), Decimal::new(25, 2)] {
+                    for scan_prior_swing_pairs in [false, true] {
+                        let label = format!(
+                            "qm-choch-tol{}-buf0.2-rr{}-age{}-dist5-hold{}-hs{}{}",
+                            tolerance_atr_multiplier,
+                            minimum_rr,
+                            max_structure_age_bars,
+                            max_bars_valid,
+                            min_head_shoulder_atr_fraction,
+                            if scan_prior_swing_pairs {
+                                "-priorpairs"
+                            } else {
+                                ""
+                            }
+                        );
+                        candidates.push(Candidate {
+                            label,
+                            parameters: PlanParameters::Quasimodo(QuasimodoParameters {
+                                minimum_zone_ticks: 10,
+                                tolerance_atr_multiplier,
+                                atr_period: 14,
+                                atr_buffer_multiplier: Decimal::new(2, 1),
+                                minimum_rr,
+                                max_bars_valid,
+                                max_structure_age_bars,
+                                max_entry_distance_atr: Decimal::new(5, 0),
+                                min_head_shoulder_atr_fraction,
+                                scan_prior_swing_pairs,
+                                include_choch: true,
+                            }),
+                        });
+                    }
+                }
+            }
         }
     }
     candidates
