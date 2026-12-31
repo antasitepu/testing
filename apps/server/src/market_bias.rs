@@ -49,7 +49,7 @@ const MAX_PATTERN_AGE_BARS: i64 = 8;
 const MAX_FVG_AGE_BARS: i64 = 120;
 const MAX_ZONE_AGE_BARS: i64 = 240;
 const MAX_SESSION_AGE_MS: i64 = 3 * 24 * 60 * 60 * 1_000;
-const CONFIDENCE_CALIBRATION_SLOPE: f64 = 0.85;
+const CONFIDENCE_CALIBRATION_SLOPE: f64 = 0.20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
