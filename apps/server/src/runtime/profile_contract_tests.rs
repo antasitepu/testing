@@ -78,12 +78,13 @@ fn runtime_profile_contract_matches_fixture() {
 }
 
 #[test]
-fn research_plans_are_disabled_in_production() {
+fn only_promoted_profiles_are_enabled_in_production() {
     let catalog = RuntimeProfileCatalog::current().unwrap();
     for entry in catalog.entries() {
         let enabled = matches!(
             (entry.plan, entry.timeframe),
             (PlanKind::TrendBreakout, Timeframe::H4)
+                | (PlanKind::Ict, Timeframe::M30)
                 | (
                     PlanKind::SessionBreakout,
                     Timeframe::M5 | Timeframe::M15 | Timeframe::H1
@@ -98,6 +99,51 @@ fn research_plans_are_disabled_in_production() {
             assert!(entry.required_timeframes.is_empty());
         }
     }
+}
+
+#[test]
+fn ict_m30_uses_promoted_scansweeps_parameters() {
+    let release_id = uuid::Uuid::nil();
+    let profile = RuntimeProfileCatalog::current()
+        .unwrap()
+        .profile(
+            release_id,
+            Symbol::new("XAUUSD").unwrap(),
+            PlanKind::Ict,
+            Timeframe::M30,
+        )
+        .unwrap();
+    assert!(profile.enabled);
+    assert_eq!(profile.versions.algorithm_version, "ICT-runtime-v8");
+    assert_eq!(
+        profile.versions.parameter_version,
+        "ICT-30m-runtime-v5-pp1-pc1"
+    );
+    let analysis_domain::PlanParameters::Ict(parameters) = profile.parameters else {
+        unreachable!()
+    };
+    assert_eq!(parameters.higher_timeframe, None);
+    assert_eq!(
+        parameters.fvg_selection,
+        analysis_domain::IctFvgSelection::NearestToPrice
+    );
+    assert_eq!(
+        parameters.sweep_bias_mode,
+        analysis_domain::IctSweepBiasMode::SameBias
+    );
+    assert_eq!(
+        parameters.target_selection,
+        analysis_domain::IctTargetSelection::NearestConfirmed
+    );
+    assert_eq!(parameters.atr_period, 14);
+    assert_eq!(parameters.atr_buffer_multiplier, Decimal::new(1, 1));
+    assert_eq!(parameters.minimum_rr, Decimal::new(1, 0));
+    assert_eq!(parameters.bias_max_bars_valid, 20);
+    assert_eq!(parameters.sweep_max_bars_valid, 20);
+    assert_eq!(parameters.displacement_max_bars_valid, 10);
+    assert_eq!(parameters.entry_max_bars_valid, 30);
+    assert!(!parameters.setup_age_limits);
+    assert!(parameters.scan_prior_sweeps);
 }
 
 #[test]

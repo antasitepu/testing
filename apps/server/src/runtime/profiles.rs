@@ -244,6 +244,27 @@ pub(super) fn default_runtime_profile(
 pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanParameters {
     let higher_timeframe = next_higher_timeframe(timeframe);
     match plan {
+        // Promoted from grid run 52732429325 / evaluation 52810879374 on the
+        // Exness XAUUSD dataset (spread 0.20, BID). The entry-30 variant won
+        // validation/test with the same metrics as entry-45 and expires sooner.
+        PlanKind::Ict if timeframe == Timeframe::M30 => {
+            PlanParameters::Ict(IctParameters {
+                higher_timeframe: None,
+                fvg_selection: IctFvgSelection::NearestToPrice,
+                sweep_bias_mode: IctSweepBiasMode::SameBias,
+                target_selection: analysis_domain::IctTargetSelection::NearestConfirmed,
+                atr_period: 14,
+                atr_buffer_multiplier: Decimal::new(1, 1),
+                minimum_rr: Decimal::new(1, 0),
+                bias_max_bars_valid: 20,
+                sweep_max_bars_valid: 20,
+                displacement_max_bars_valid: 10,
+                entry_max_bars_valid: 30,
+                // Spec 2026-11-19 ICT age limits: rejected on 30m.
+                setup_age_limits: false,
+                scan_prior_sweeps: true,
+            })
+        }
         PlanKind::Ict => {
             let (sweep_bias_mode, atr_buffer_multiplier, minimum_rr, entry_max_bars_valid) =
                 match timeframe {
@@ -257,12 +278,6 @@ pub(super) fn default_parameters(plan: PlanKind, timeframe: Timeframe) -> PlanPa
                         IctSweepBiasMode::SameBias,
                         Decimal::new(1, 1),
                         Decimal::new(8, 1),
-                        20,
-                    ),
-                    Timeframe::M30 => (
-                        IctSweepBiasMode::OppositeBias,
-                        Decimal::new(1, 1),
-                        Decimal::new(1, 0),
                         20,
                     ),
                     _ => (
@@ -607,14 +622,15 @@ fn catalog_entry(plan: PlanKind, timeframe: Timeframe) -> RuntimeProfileCatalogE
 }
 
 /// Research candidates stay disabled in production until they pass the sealed
-/// test window and the vault. TREND_BREAKOUT 4h and SESSION_BREAKOUT 5m, 15m,
-/// and 1h passed the train/validation/test gate on the session-corrected Exness
-/// XAUUSD dataset (dataset-exness-xauusd-20261223-v2) at 0.20 spread; other
-/// profiles remain disabled until their redesign is validated.
+/// test window and the vault. TREND_BREAKOUT 4h, SESSION_BREAKOUT 5m/15m/1h,
+/// and ICT 30m passed the train/validation/test gate on the session-corrected
+/// Exness XAUUSD dataset (dataset-exness-xauusd-20261223-v2) at 0.20 spread;
+/// other profiles remain disabled until their redesign is validated.
 const fn runtime_enabled(plan: PlanKind, timeframe: Timeframe) -> bool {
     matches!(
         (plan, timeframe),
         (PlanKind::TrendBreakout, Timeframe::H4)
+            | (PlanKind::Ict, Timeframe::M30)
             | (
                 PlanKind::SessionBreakout,
                 Timeframe::M5 | Timeframe::M15 | Timeframe::H1
@@ -660,7 +676,8 @@ fn runtime_parameter_version(plan: PlanKind, target_timeframe: Timeframe) -> Str
         {
             "v3"
         }
-        PlanKind::Ict if matches!(target_timeframe, Timeframe::M5 | Timeframe::M30) => "v4",
+        PlanKind::Ict if target_timeframe == Timeframe::M5 => "v4",
+        PlanKind::Ict if target_timeframe == Timeframe::M30 => "v5",
         PlanKind::Ict if matches!(target_timeframe, Timeframe::M1 | Timeframe::H1) => "v3",
         PlanKind::Rsi | PlanKind::Quasimodo => "v2",
         PlanKind::Smc

@@ -579,21 +579,22 @@ fn default_runtime_profile_uses_tuned_ict_m30_parameters() {
 
     assert_eq!(
         profile.versions.parameter_version,
-        "ICT-30m-runtime-v4-pp1-pc1"
+        "ICT-30m-runtime-v5-pp1-pc1"
     );
     let PlanParameters::Ict(parameters) = profile.parameters else {
         panic!("expected ICT parameters");
     };
-    assert_eq!(
-        parameters.fvg_selection,
-        IctFvgSelection::NearestAfterDisplacement
-    );
-    assert_eq!(parameters.sweep_bias_mode, IctSweepBiasMode::OppositeBias);
+    assert_eq!(parameters.higher_timeframe, None);
+    assert_eq!(parameters.fvg_selection, IctFvgSelection::NearestToPrice);
+    assert_eq!(parameters.sweep_bias_mode, IctSweepBiasMode::SameBias);
     assert_eq!(parameters.atr_buffer_multiplier, Decimal::new(1, 1));
     assert_eq!(parameters.minimum_rr, Decimal::new(1, 0));
-    assert_eq!(parameters.entry_max_bars_valid, 20);
+    assert_eq!(parameters.sweep_max_bars_valid, 20);
+    assert_eq!(parameters.displacement_max_bars_valid, 10);
+    assert_eq!(parameters.entry_max_bars_valid, 30);
     // Spec 2026-11-19 ICT age limits: rejected on 30m.
     assert!(!parameters.setup_age_limits);
+    assert!(parameters.scan_prior_sweeps);
 }
 
 #[test]

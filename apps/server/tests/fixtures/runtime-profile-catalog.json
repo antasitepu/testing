@@ -134,23 +134,24 @@
   {
     "plan": "ICT",
     "timeframe": "30m",
-    "enabled": false,
+    "enabled": true,
     "algorithmVersion": "ICT-runtime-v8",
-    "parameterVersion": "ICT-30m-runtime-v4-pp1-pc1",
+    "parameterVersion": "ICT-30m-runtime-v5-pp1-pc1",
     "parameters": {
       "kind": "ICT",
       "parameters": {
         "atrBufferMultiplier": "0.1",
         "atrPeriod": 14,
         "biasMaxBarsValid": 20,
-        "displacementMaxBarsValid": 5,
-        "entryMaxBarsValid": 20,
-        "fvgSelection": "NEAREST_AFTER_DISPLACEMENT",
-        "higherTimeframe": "1h",
+        "displacementMaxBarsValid": 10,
+        "entryMaxBarsValid": 30,
+        "fvgSelection": "NEAREST_TO_PRICE",
+        "higherTimeframe": null,
         "minimumRr": "1",
+        "scanPriorSweeps": true,
         "setupAgeLimits": false,
-        "sweepBiasMode": "OPPOSITE_BIAS",
-        "sweepMaxBarsValid": 10,
+        "sweepBiasMode": "SAME_BIAS",
+        "sweepMaxBarsValid": 20,
         "targetSelection": "NEAREST_CONFIRMED"
       }
     },
