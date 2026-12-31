@@ -572,6 +572,9 @@ async fn market_bias_returns_multi_timeframe_confluence_shape() {
 
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["symbol"], "XAUUSD");
+    assert_eq!(body["modelVersion"], "market-bias-v2");
+    assert_eq!(body["models"]["v1"]["modelVersion"], "market-bias-v1");
+    assert_eq!(body["models"]["v2"]["modelVersion"], "market-bias-v2");
     assert!(
         ["UP", "DOWN", "NEUTRAL"].contains(&body["direction"].as_str().unwrap()),
         "{body}"

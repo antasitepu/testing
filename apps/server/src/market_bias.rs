@@ -114,6 +114,32 @@ pub struct MarketBiasDto {
     pub reasons: Vec<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketBiasModelsDto {
+    pub v1: MarketBiasDto,
+    pub v2: MarketBiasDto,
+}
+
+/// Backward-compatible response: top-level fields stay v2, while `models`
+/// carries both versions for the two Bias cards.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketBiasResponseDto {
+    #[serde(flatten)]
+    pub current: MarketBiasDto,
+    pub models: MarketBiasModelsDto,
+}
+
+impl MarketBiasResponseDto {
+    pub fn from_models(v1: MarketBiasDto, v2: MarketBiasDto) -> Self {
+        Self {
+            current: v2.clone(),
+            models: MarketBiasModelsDto { v1, v2 },
+        }
+    }
+}
+
 pub struct MarketBiasInput<'a> {
     pub timeframe: Timeframe,
     pub weight: i32,
@@ -131,7 +157,7 @@ pub struct MarketBiasCacheKey {
 
 struct MarketBiasCacheEntry {
     key: MarketBiasCacheKey,
-    response: MarketBiasDto,
+    response: MarketBiasResponseDto,
 }
 
 /// Bounded, single-entry cache that avoids recomputing four chart-area scans
@@ -142,7 +168,7 @@ pub struct MarketBiasCache {
 }
 
 impl MarketBiasCache {
-    pub fn get(&self, key: &MarketBiasCacheKey) -> Option<MarketBiasDto> {
+    pub fn get(&self, key: &MarketBiasCacheKey) -> Option<MarketBiasResponseDto> {
         let guard = self.entry.lock().ok()?;
         guard
             .as_ref()
@@ -150,7 +176,7 @@ impl MarketBiasCache {
             .map(|entry| entry.response.clone())
     }
 
-    pub fn put(&self, key: MarketBiasCacheKey, response: MarketBiasDto) {
+    pub fn put(&self, key: MarketBiasCacheKey, response: MarketBiasResponseDto) {
         if let Ok(mut guard) = self.entry.lock() {
             *guard = Some(MarketBiasCacheEntry { key, response });
         }
@@ -1555,7 +1581,10 @@ mod tests {
     #[test]
     fn cache_returns_only_matching_closed_candle_keys() {
         let cache = MarketBiasCache::default();
-        let bias = analyze_market_bias(&symbol(), &[]);
+        let bias = MarketBiasResponseDto::from_models(
+            analyze_market_bias_v1(&symbol(), &[]),
+            analyze_market_bias(&symbol(), &[]),
+        );
         let key = MarketBiasCacheKey {
             timeframes: vec![(Timeframe::H1, 100)],
             daily_close: Some(200),

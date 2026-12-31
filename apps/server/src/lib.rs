@@ -16,8 +16,7 @@ pub mod health_api;
 pub mod loopback_guard;
 pub mod market_bias;
 pub mod market_bias_backtest;
-#[cfg(test)]
-pub(crate) mod market_bias_v1;
+pub mod market_bias_v1;
 pub mod monitoring_api;
 pub mod range_forecast;
 pub mod runtime;

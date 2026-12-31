@@ -5,9 +5,10 @@ use crate::{
         SyncStatusDto,
     },
     market_bias::{
-        MARKET_BIAS_TIMEFRAMES, MarketBiasCacheKey, MarketBiasDto, MarketBiasInput,
+        MARKET_BIAS_TIMEFRAMES, MarketBiasCacheKey, MarketBiasInput, MarketBiasResponseDto,
         analyze_market_bias,
     },
+    market_bias_v1::analyze_market_bias_v1,
     range_forecast::RangeForecastDto,
     state::AppState,
     support_resistance::{SupportResistanceZoneDto, detect_support_resistance_zones},
@@ -291,7 +292,7 @@ async fn rsi_metrics(
 async fn market_bias(
     State(state): State<AppState>,
     Query(query): Query<MarketQuery>,
-) -> Result<Json<MarketBiasDto>, ApiError> {
+) -> Result<Json<MarketBiasResponseDto>, ApiError> {
     let symbol = parse_symbol(&query.symbol)?;
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -359,9 +360,12 @@ async fn market_bias(
             },
         )
         .collect::<Vec<_>>();
-    let bias = analyze_market_bias(&symbol, &inputs);
-    state.market_bias_cache.put(key, bias.clone());
-    Ok(Json(bias))
+    let response = MarketBiasResponseDto::from_models(
+        analyze_market_bias_v1(&symbol, &inputs),
+        analyze_market_bias(&symbol, &inputs),
+    );
+    state.market_bias_cache.put(key, response.clone());
+    Ok(Json(response))
 }
 
 /// Display only: the typical high-low range of the coming 24 bars.

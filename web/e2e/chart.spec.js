@@ -326,12 +326,16 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await page.goto("/");
     await expect(page.locator("#live-status")).toHaveText("READY");
-    await expect(page.locator(".market-metric-card")).toHaveCount(1);
-    const biasCard = page.locator(".market-metric-card").nth(0);
-    await expect(biasCard.locator(".market-metric-card__header")).toContainText("Bias");
-    await expect(biasCard).toContainText("UP +42");
-    await expect(biasCard).toContainText("68%");
-    const metricBox = await biasCard.boundingBox();
+    await expect(page.locator(".market-metric-card")).toHaveCount(2);
+    const biasV1 = page.locator(".market-metric-card").nth(0);
+    const biasV2 = page.locator(".market-metric-card").nth(1);
+    await expect(biasV1.locator(".market-metric-card__header")).toContainText("Bias V1");
+    await expect(biasV1).toContainText("UP +42");
+    await expect(biasV1).toContainText("68%");
+    await expect(biasV2.locator(".market-metric-card__header")).toContainText("Bias V2");
+    await expect(biasV2).toContainText("NEUTRAL -18");
+    await expect(biasV2).toContainText("50%");
+    const metricBox = await biasV1.boundingBox();
     const leftCards = page.locator(
       ".timeframe-overlays, .market-metric-card"
     );

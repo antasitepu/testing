@@ -308,8 +308,9 @@ const server = http.createServer((request, response) => {
     });
   }
   if (url.pathname === "/api/v1/market-metrics/bias") {
-    return json(response, {
+    const v1 = {
       symbol: "XAUUSD",
+      modelVersion: "market-bias-v1",
       direction: "UP",
       score: 42,
       confidence: 68,
@@ -321,7 +322,21 @@ const server = http.createServer((request, response) => {
         { timeframe: "5m", direction: "UP", score: 20, weight: 1, asOf: 1_780_000_000_000, factors: [] }
       ],
       reasons: ["4h structure: BOS up", "1h supply demand: demand zone below"]
-    });
+    };
+    const v2 = {
+      symbol: "XAUUSD",
+      modelVersion: "market-bias-v2",
+      direction: "NEUTRAL",
+      score: -18,
+      confidence: 50,
+      asOf: 1_780_000_000_000,
+      timeframes: [
+        { timeframe: "4h", direction: "NEUTRAL", score: -24, weight: 4, asOf: 1_780_000_000_000, factors: [] },
+        { timeframe: "1h", direction: "NEUTRAL", score: -23, weight: 3, asOf: 1_780_000_000_000, factors: [] }
+      ],
+      reasons: ["4h structure: BOS down"]
+    };
+    return json(response, { ...v2, models: { v1, v2 } });
   }
   if (url.pathname === "/api/v1/monitoring/snapshot") {
     return json(response, {

@@ -13,8 +13,12 @@ export class MarketMetricsCards {
       return;
     }
     this.lastRenderSignature = signature;
+    const models = bias?.models && typeof bias.models === "object" ? bias.models : null;
+    const v1 = models?.v1 ?? null;
+    const v2 = models?.v2 ?? bias;
     this.root.replaceChildren(
-      metricCard(this.document, "Bias", biasHeadline(bias), biasRows(bias))
+      metricCard(this.document, "Bias V1", biasHeadline(v1), biasRows(v1)),
+      metricCard(this.document, "Bias V2", biasHeadline(v2), biasRows(v2))
     );
   }
 }
