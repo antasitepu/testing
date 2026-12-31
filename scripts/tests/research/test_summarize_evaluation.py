@@ -304,6 +304,10 @@ class BiasBacktestSummaryTest(unittest.TestCase):
                     "meanDirectionalReturnPct": 0.05,
                     "meanUpReturnPct": 0.1,
                     "meanDownReturnPct": -0.03,
+                    "meanConfidence": 58.0,
+                    "brierScore": 0.24,
+                    "logLoss": 0.67,
+                    "calibrationError": 2.0,
                 },
                 {
                     "window": "train",
@@ -339,7 +343,12 @@ class BiasBacktestSummaryTest(unittest.TestCase):
             )
             self.assertEqual(parsed[0]["accuracy"], "50.0")
             self.assertEqual(parsed[0]["meanForwardReturnPct"], "")
+            self.assertEqual(parsed[0]["brierScore"], "")
             self.assertEqual(parsed[1]["meanDirectionalReturnPct"], "0.05")
+            self.assertEqual(parsed[1]["meanConfidence"], "58.0")
+            self.assertEqual(parsed[1]["brierScore"], "0.24")
+            self.assertEqual(parsed[1]["logLoss"], "0.67")
+            self.assertEqual(parsed[1]["calibrationError"], "2.0")
 
 
 class StagedSummaryTest(unittest.TestCase):

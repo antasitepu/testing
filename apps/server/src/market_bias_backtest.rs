@@ -43,6 +43,10 @@ pub struct BiasBacktestRow {
     pub mean_directional_return_pct: Option<f64>,
     pub mean_up_return_pct: Option<f64>,
     pub mean_down_return_pct: Option<f64>,
+    pub mean_confidence: Option<f64>,
+    pub brier_score: Option<f64>,
+    pub log_loss: Option<f64>,
+    pub calibration_error: Option<f64>,
 }
 
 /// Summarizes one `(window, horizon)` sample set into an ALL row plus the four
@@ -84,26 +88,35 @@ fn summarize_bucket(
     let mut directional_count = 0_usize;
     let mut up_sum = 0.0_f64;
     let mut down_sum = 0.0_f64;
+    let mut confidence_sum = 0.0_f64;
+    let mut brier_sum = 0.0_f64;
+    let mut log_loss_sum = 0.0_f64;
     for sample in samples {
         forward_sum += sample.return_pct;
+        let probability = (f64::from(sample.confidence) / 100.0).clamp(0.01, 0.99);
+        let mut score_sample = |is_correct: bool| {
+            let outcome = if is_correct { 1.0 } else { 0.0 };
+            directional_count += 1;
+            confidence_sum += f64::from(sample.confidence.clamp(0, 100));
+            brier_sum += (probability - outcome).powi(2);
+            log_loss_sum +=
+                -(outcome * probability.ln() + (1.0 - outcome) * (1.0 - probability).ln());
+            if is_correct {
+                correct += 1;
+            }
+        };
         match sample.direction {
             MarketBiasDirection::Up => {
                 up += 1;
                 up_sum += sample.return_pct;
                 directional_sum += sample.return_pct;
-                directional_count += 1;
-                if sample.return_pct > 0.0 {
-                    correct += 1;
-                }
+                score_sample(sample.return_pct > 0.0);
             }
             MarketBiasDirection::Down => {
                 down += 1;
                 down_sum += sample.return_pct;
                 directional_sum -= sample.return_pct;
-                directional_count += 1;
-                if sample.return_pct < 0.0 {
-                    correct += 1;
-                }
+                score_sample(sample.return_pct < 0.0);
             }
             MarketBiasDirection::Neutral => neutral += 1,
         }
@@ -116,6 +129,14 @@ fn summarize_bucket(
         (directional_count > 0).then(|| round6(directional_sum / directional_count as f64));
     let mean_up_return_pct = (up > 0).then(|| round6(up_sum / up as f64));
     let mean_down_return_pct = (down > 0).then(|| round6(down_sum / down as f64));
+    let mean_confidence =
+        (directional_count > 0).then(|| round6(confidence_sum / directional_count as f64));
+    let brier_score = (directional_count > 0).then(|| round6(brier_sum / directional_count as f64));
+    let log_loss = (directional_count > 0).then(|| round6(log_loss_sum / directional_count as f64));
+    let calibration_error = match (accuracy, mean_confidence) {
+        (Some(accuracy), Some(mean_confidence)) => Some(round6((accuracy - mean_confidence).abs())),
+        _ => None,
+    };
     BiasBacktestRow {
         window,
         horizon_bars,
@@ -131,6 +152,10 @@ fn summarize_bucket(
         mean_directional_return_pct,
         mean_up_return_pct,
         mean_down_return_pct,
+        mean_confidence,
+        brier_score,
+        log_loss,
+        calibration_error,
     }
 }
 
@@ -180,6 +205,10 @@ mod tests {
         assert_eq!(all.mean_directional_return_pct, Some(0.433333));
         assert_eq!(all.mean_up_return_pct, Some(0.25));
         assert_eq!(all.mean_down_return_pct, Some(-0.8));
+        assert_eq!(all.mean_confidence, Some(65.0));
+        assert!(all.brier_score.unwrap() > 0.0);
+        assert!(all.log_loss.unwrap() > 0.0);
+        assert_eq!(all.calibration_error, Some(1.666667));
 
         let high = rows.iter().find(|row| row.bucket == "80-100").unwrap();
         assert_eq!(high.decisions, 1);
@@ -188,5 +217,9 @@ mod tests {
         assert_eq!(empty.decisions, 1);
         assert_eq!(empty.accuracy, None);
         assert_eq!(empty.mean_directional_return_pct, None);
+        assert_eq!(empty.mean_confidence, None);
+        assert_eq!(empty.brier_score, None);
+        assert_eq!(empty.log_loss, None);
+        assert_eq!(empty.calibration_error, None);
     }
 }

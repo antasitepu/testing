@@ -119,6 +119,10 @@ BIAS_COLUMNS = [
     "meanDirectionalReturnPct",
     "meanUpReturnPct",
     "meanDownReturnPct",
+    "meanConfidence",
+    "brierScore",
+    "logLoss",
+    "calibrationError",
 ]
 
 STAGED_COLUMNS = [

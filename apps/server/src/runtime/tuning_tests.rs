@@ -4,7 +4,9 @@ use super::replay_support::{
     has_recent_gap, load_history as load_replay_history,
 };
 use super::*;
-use crate::market_bias::{MARKET_BIAS_TIMEFRAMES, MarketBiasInput, analyze_market_bias};
+use crate::market_bias::{
+    MARKET_BIAS_MODEL_VERSION, MARKET_BIAS_TIMEFRAMES, MarketBiasInput, analyze_market_bias,
+};
 use crate::market_bias_backtest::{
     BIAS_BACKTEST_HORIZONS, BIAS_BACKTEST_LOOKBACK, BIAS_BACKTEST_MIN_BARS, BiasForwardSample,
     summarize_bias_backtest,
@@ -2878,6 +2880,7 @@ async fn print_market_bias_backtest_from_database() {
         "BIAS_BACKTEST_META,{}",
         serde_json::json!({
             "symbol": symbol.as_str(),
+            "modelVersion": MARKET_BIAS_MODEL_VERSION,
             "decisionTimeframe": "1h",
             "timeframes": ["4h", "1h", "15m", "5m"],
             "horizons": BIAS_BACKTEST_HORIZONS,
