@@ -135,14 +135,14 @@
   {
     "id": "runtime-api-dashboard",
     "query": "runtime API dashboard readiness monitoring",
-    "primaryPath": "web/src/scalping-dashboard.js",
+    "primaryPath": "web/src/monitoring-controller.js",
     "seedSelectors": [],
     "paths": [
-      "web/src/scalping-dashboard.js"
+      "web/src/monitoring-controller.js"
     ],
     "mandatoryPaths": [
       "apps/server/src/runtime_api.rs",
-      "web/src/scalping-dashboard.js"
+      "web/src/monitoring-controller.js"
     ],
     "forbiddenPaths": [
       ".env",
@@ -151,7 +151,7 @@
     "manualBaselinePaths": [
       "apps/server/src/runtime_api.rs",
       "apps/server/tests/api_contract.rs",
-      "web/src/scalping-dashboard.js"
+      "web/src/monitoring-controller.js"
     ],
     "tokenBudget": 8000
   }
