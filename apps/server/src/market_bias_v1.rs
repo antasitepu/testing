@@ -62,6 +62,7 @@ pub fn analyze_market_bias_v1(symbol: &Symbol, inputs: &[MarketBiasInput<'_>]) -
             as_of: None,
             timeframes: Vec::new(),
             reasons: Vec::new(),
+            horizons: Vec::new(),
         };
     }
     let total_weight: i32 = timeframes.iter().map(|row| row.weight).sum();
@@ -118,6 +119,7 @@ pub fn analyze_market_bias_v1(symbol: &Symbol, inputs: &[MarketBiasInput<'_>]) -
             .take(5)
             .map(|(_, reason)| reason)
             .collect(),
+        horizons: Vec::new(),
     }
 }
 

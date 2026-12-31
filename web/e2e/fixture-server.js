@@ -334,7 +334,12 @@ const server = http.createServer((request, response) => {
         { timeframe: "4h", direction: "NEUTRAL", score: -24, weight: 4, asOf: 1_780_000_000_000, factors: [] },
         { timeframe: "1h", direction: "NEUTRAL", score: -23, weight: 3, asOf: 1_780_000_000_000, factors: [] }
       ],
-      reasons: ["4h structure: BOS down"]
+      reasons: ["4h structure: BOS down"],
+      horizons: [
+        { horizonBars: 4, direction: "NEUTRAL", score: -18, confidence: 48 },
+        { horizonBars: 8, direction: "NEUTRAL", score: -18, confidence: 50 },
+        { horizonBars: 24, direction: "NEUTRAL", score: -18, confidence: 53 }
+      ]
     };
     return json(response, { ...v2, models: { v1, v2 } });
   }

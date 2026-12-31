@@ -35,7 +35,12 @@ test("renders separate v1 then v2 bias cards in a compact layout", () => {
           score: -12,
           confidence: 51,
           timeframes: [{ timeframe: "4h", direction: "DOWN", score: -40 }],
-          reasons: ["4h structure: BOS down"]
+          reasons: ["4h structure: BOS down"],
+          horizons: [
+            { horizonBars: 4, direction: "DOWN", score: -12, confidence: 49 },
+            { horizonBars: 8, direction: "DOWN", score: -12, confidence: 51 },
+            { horizonBars: 24, direction: "DOWN", score: -12, confidence: 54 }
+          ]
         }
       }
     }
@@ -59,10 +64,24 @@ test("renders separate v1 then v2 bias cards in a compact layout", () => {
     [
       ["Bias V2", "DOWN -12"],
       ["Conf", "51%"],
+      ["Horizon", ""],
       ["4H", "DOWN -40"],
       ["Top", "4h structure: BOS down"]
     ]
   );
+  const select = root.children[1].children[2].children[1].children[0];
+  assert.equal(select.value, "8");
+  assert.deepEqual(
+    select.children.map((option) => [option.value, option.textContent, option.selected]),
+    [
+      ["4", "4H", false],
+      ["8", "8H", true],
+      ["24", "24H", false]
+    ]
+  );
+  select.value = "24";
+  select.emit("change");
+  assert.equal(root.children[1].children[1].children[1].textContent, "54%");
 });
 
 test("bias cards fall back to dashes when no bias is available", () => {
@@ -97,8 +116,17 @@ function fakeElement(tag) {
     children: [],
     className: "",
     textContent: "",
+    value: "",
+    selected: false,
+    listeners: new Map(),
     setAttribute(name, value) {
       this[name] = value;
+    },
+    addEventListener(type, handler) {
+      this.listeners.set(type, handler);
+    },
+    emit(type) {
+      this.listeners.get(type)?.();
     },
     append(...children) {
       this.children.push(...children);

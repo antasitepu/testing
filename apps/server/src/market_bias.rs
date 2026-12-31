@@ -28,8 +28,11 @@ pub const MARKET_BIAS_TIMEFRAMES: [(Timeframe, i32); 4] = [
     (Timeframe::M5, 1),
 ];
 
+pub const DEFAULT_BIAS_HORIZON_BARS: u8 = 8;
+pub const MARKET_BIAS_HORIZONS: [(u8, f64); 3] = [(4, 0.20), (8, 0.25), (24, 0.30)];
+
 const DIRECTION_THRESHOLD: i32 = 15;
-const MIN_DIRECTION_SCORE: i32 = 50;
+const MIN_DIRECTION_SCORE: i32 = 40;
 const STRUCTURE_WEIGHT: i32 = 3;
 const SUPPLY_DEMAND_WEIGHT: i32 = 3;
 const FVG_WEIGHT: i32 = 2;
@@ -50,7 +53,6 @@ const MAX_PATTERN_AGE_BARS: i64 = 8;
 const MAX_FVG_AGE_BARS: i64 = 120;
 const MAX_ZONE_AGE_BARS: i64 = 240;
 const MAX_SESSION_AGE_MS: i64 = 3 * 24 * 60 * 60 * 1_000;
-const CONFIDENCE_CALIBRATION_SLOPE: f64 = 0.20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -103,6 +105,15 @@ pub struct TimeframeBiasDto {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MarketBiasHorizonDto {
+    pub horizon_bars: u8,
+    pub direction: MarketBiasDirection,
+    pub score: i32,
+    pub confidence: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct MarketBiasDto {
     pub symbol: Symbol,
     pub model_version: &'static str,
@@ -112,6 +123,8 @@ pub struct MarketBiasDto {
     pub as_of: Option<i64>,
     pub timeframes: Vec<TimeframeBiasDto>,
     pub reasons: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub horizons: Vec<MarketBiasHorizonDto>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -281,6 +294,7 @@ pub fn analyze_market_bias(symbol: &Symbol, inputs: &[MarketBiasInput<'_>]) -> M
             as_of: None,
             timeframes: Vec::new(),
             reasons: Vec::new(),
+            horizons: Vec::new(),
         };
     }
 
@@ -369,14 +383,30 @@ pub fn analyze_market_bias(symbol: &Symbol, inputs: &[MarketBiasInput<'_>]) -> M
     let coverage_quality = 0.70 + 0.30 * avg_coverage;
     let alignment_quality = 0.70 + 0.30 * top_alignment;
     let regime_quality = 0.85 + 0.15 * avg_regime_clarity;
-    let confidence = (50.0
-        + (raw_confidence - 50.0)
-            * coverage_quality
-            * alignment_quality
-            * regime_quality
-            * CONFIDENCE_CALIBRATION_SLOPE)
-        .round()
-        .clamp(0.0, 100.0) as i32;
+    let calibrated = |slope: f64| {
+        (50.0
+            + (raw_confidence - 50.0)
+                * coverage_quality
+                * alignment_quality
+                * regime_quality
+                * slope)
+            .round()
+            .clamp(0.0, 100.0) as i32
+    };
+    let horizons: Vec<MarketBiasHorizonDto> = MARKET_BIAS_HORIZONS
+        .iter()
+        .map(|(horizon_bars, slope)| MarketBiasHorizonDto {
+            horizon_bars: *horizon_bars,
+            direction,
+            score,
+            confidence: calibrated(*slope),
+        })
+        .collect();
+    let confidence = horizons
+        .iter()
+        .find(|horizon| horizon.horizon_bars == DEFAULT_BIAS_HORIZON_BARS)
+        .map(|horizon| horizon.confidence)
+        .unwrap_or(0);
 
     let timeframes: Vec<TimeframeBiasDto> = rows
         .iter()
@@ -439,6 +469,7 @@ pub fn analyze_market_bias(symbol: &Symbol, inputs: &[MarketBiasInput<'_>]) -> M
         as_of: rows.iter().map(|row| row.as_of).max(),
         timeframes,
         reasons,
+        horizons,
     }
 }
 

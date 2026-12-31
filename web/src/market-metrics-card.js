@@ -3,6 +3,7 @@ export class MarketMetricsCards {
     this.root = root;
     this.document = document;
     this.lastRenderSignature = null;
+    this.horizonBars = 8;
     this.root.className = "market-metrics";
     this.root.setAttribute("aria-label", "Market bias");
   }
@@ -16,9 +17,37 @@ export class MarketMetricsCards {
     const models = bias?.models && typeof bias.models === "object" ? bias.models : null;
     const v1 = models?.v1 ?? null;
     const v2 = models?.v2 ?? bias;
+    const horizons = Array.isArray(v2?.horizons) ? v2.horizons : [];
+    const selectedHorizon =
+      horizons.find((item) => Number(item.horizonBars) === Number(this.horizonBars)) ??
+      horizons[0] ??
+      null;
+    if (selectedHorizon) {
+      this.horizonBars = Number(selectedHorizon.horizonBars);
+    }
+    const v2View = selectedHorizon
+      ? {
+          ...v2,
+          direction: selectedHorizon.direction ?? v2.direction,
+          score: selectedHorizon.score ?? v2.score,
+          confidence: selectedHorizon.confidence ?? v2.confidence
+        }
+      : v2;
     this.root.replaceChildren(
       metricCard(this.document, "Bias V1", biasHeadline(v1), biasRows(v1)),
-      metricCard(this.document, "Bias V2", biasHeadline(v2), biasRows(v2))
+      metricCard(this.document, "Bias V2", biasHeadline(v2View), biasRows(v2View), {
+        horizonControl: horizons.length
+          ? {
+              horizons,
+              selectedHorizon: this.horizonBars,
+              onSelect: (horizonBars) => {
+                this.horizonBars = horizonBars;
+                this.lastRenderSignature = null;
+                this.render({ bias });
+              }
+            }
+          : null
+      })
     );
   }
 }
@@ -59,16 +88,46 @@ export function biasRows(bias) {
   return rows;
 }
 
-function metricCard(document, leftHeader, rightHeader, rows) {
+function metricCard(document, leftHeader, rightHeader, rows, { horizonControl = null } = {}) {
   const card = document.createElement("section");
   card.className = "market-metric-card";
   const header = metricRow(document, leftHeader, rightHeader);
   header.className = "market-metric-card__header";
   card.append(header);
-  for (const row of rows) {
+  let insertedHorizon = false;
+  for (const [index, row] of rows.entries()) {
     card.append(metricRow(document, row.label, row.value));
+    if (horizonControl && !insertedHorizon && index === 0) {
+      card.append(horizonRow(document, horizonControl));
+      insertedHorizon = true;
+    }
+  }
+  if (horizonControl && !insertedHorizon) {
+    card.append(horizonRow(document, horizonControl));
   }
   return card;
+}
+
+function horizonRow(document, { horizons, selectedHorizon, onSelect }) {
+  const row = metricRow(document, "Horizon", "");
+  const select = document.createElement("select");
+  select.className = "bias-horizon-select";
+  select.setAttribute("aria-label", "Bias horizon");
+  for (const item of horizons) {
+    const option = document.createElement("option");
+    option.value = String(item.horizonBars);
+    option.textContent = `${item.horizonBars}H`;
+    if (Number(item.horizonBars) === Number(selectedHorizon)) {
+      option.selected = true;
+    }
+    select.append(option);
+  }
+  select.value = String(selectedHorizon);
+  select.addEventListener("change", () => onSelect(Number(select.value)));
+  const valueCell = row.children[1];
+  valueCell.textContent = "";
+  valueCell.append(select);
+  return row;
 }
 
 function metricRow(document, left, right) {

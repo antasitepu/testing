@@ -575,6 +575,10 @@ async fn market_bias_returns_multi_timeframe_confluence_shape() {
     assert_eq!(body["modelVersion"], "market-bias-v2");
     assert_eq!(body["models"]["v1"]["modelVersion"], "market-bias-v1");
     assert_eq!(body["models"]["v2"]["modelVersion"], "market-bias-v2");
+    assert_eq!(
+        body["models"]["v2"]["horizons"].as_array().unwrap().len(),
+        3
+    );
     assert!(
         ["UP", "DOWN", "NEUTRAL"].contains(&body["direction"].as_str().unwrap()),
         "{body}"

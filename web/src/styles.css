@@ -405,6 +405,23 @@ body,
   text-align: right;
 }
 
+.bias-horizon-select {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #d5d9df;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.bias-horizon-select option {
+  background: #0b0d10;
+  color: #f1f3f5;
+}
+
 .market-metrics {
   display: flex;
   flex-direction: column;

@@ -335,6 +335,8 @@ test("left chart cards stack vertically and stay reachable on phones and desktop
     await expect(biasV2.locator(".market-metric-card__header")).toContainText("Bias V2");
     await expect(biasV2).toContainText("NEUTRAL -18");
     await expect(biasV2).toContainText("50%");
+    await biasV2.locator(".bias-horizon-select").selectOption("24");
+    await expect(biasV2).toContainText("53%");
     const metricBox = await biasV1.boundingBox();
     const leftCards = page.locator(
       ".timeframe-overlays, .market-metric-card"
